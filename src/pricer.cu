@@ -10,24 +10,36 @@
 
 namespace qmc {
 
+// ── Warp primitive ───────────────────────────────────────────────────────────
+// Sum 32 lane values down to lane 0 using register shuffles. Each step folds the
+// upper half of the active range into the lower half, so after 5 steps lane 0
+// holds the full warp total. No shared memory, no __syncthreads, and the full
+// 0xffffffff mask is valid because every warp we call this on is full (blockDim
+// is a multiple of 32).
+__device__ __forceinline__ double warp_reduce_sum(double v) {
+    v += __shfl_down_sync(0xffffffffu, v, 16);
+    v += __shfl_down_sync(0xffffffffu, v, 8);
+    v += __shfl_down_sync(0xffffffffu, v, 4);
+    v += __shfl_down_sync(0xffffffffu, v, 2);
+    v += __shfl_down_sync(0xffffffffu, v, 1);
+    return v;
+}
+
 // ── Kernel ───────────────────────────────────────────────────────────────────
 // One thread walks a grid-stride slice of the paths, accumulating the payoff sum
-// and the sum of squared payoffs in registers. A shared-memory tree reduction
+// and the sum of squared payoffs in registers. A two-level warp-shuffle reduction
 // collapses each block to a single (sum, sum_sq) pair, written to global memory.
 // The final cross-block reduction happens on the host (see launcher) so the
 // result is deterministic for a fixed launch geometry + seed.
 //
-// PRECONDITION: blockDim.x is a power of two (the tree reduction relies on it).
+// PRECONDITION: blockDim.x is a multiple of 32 and <= 1024 (so <= 32 warps,
+// which the single-warp second stage finishes in one pass). The validation
+// layer in pricer.hpp guarantees this.
 __global__ void mc_european_kernel(OptionSpec opt,
                                     std::size_t n_paths,
                                     unsigned long long seed,
                                     double* __restrict__ block_sums,
                                     double* __restrict__ block_sum_sqs) {
-    // 2 * blockDim.x doubles of dynamic shared memory: [sums | sum_sqs].
-    extern __shared__ double sdata[];
-    double* s_sum    = sdata;
-    double* s_sum_sq = sdata + blockDim.x;
-
     const unsigned    tid    = threadIdx.x;
     const std::size_t gid    = static_cast<std::size_t>(blockIdx.x) * blockDim.x + tid;
     const std::size_t stride = static_cast<std::size_t>(gridDim.x)  * blockDim.x;
@@ -54,22 +66,38 @@ __global__ void mc_european_kernel(OptionSpec opt,
         local_sum_sq += pay * pay;
     }
 
-    s_sum[tid]    = local_sum;
-    s_sum_sq[tid] = local_sum_sq;
+    // ── Stage 1: reduce within each warp with register shuffles ──
+    // After this, lane 0 of every warp holds that warp's partial.
+    local_sum    = warp_reduce_sum(local_sum);
+    local_sum_sq = warp_reduce_sum(local_sum_sq);
+
+    // ── Stage 2: one partial per warp into a tiny static buffer, then warp 0
+    // reduces the per-warp partials to the block total. At most 32 warps per
+    // block, so a fixed 32-slot buffer covers any legal block size, no dynamic
+    // shared memory required.
+    __shared__ double s_sum[32];
+    __shared__ double s_sum_sq[32];
+
+    const unsigned lane    = tid & 31u;              // tid % 32
+    const unsigned warp    = tid >> 5;               // tid / 32
+    const unsigned n_warps = (blockDim.x + 31u) >> 5;
+
+    if (lane == 0) {
+        s_sum[warp]    = local_sum;
+        s_sum_sq[warp] = local_sum_sq;
+    }
     __syncthreads();
 
-    // Tree reduction (requires power-of-two blockDim.x).
-    for (unsigned s = blockDim.x / 2; s > 0; s >>= 1) {
-        if (tid < s) {
-            s_sum[tid]    += s_sum[tid + s];
-            s_sum_sq[tid] += s_sum_sq[tid + s];
+    // Lanes past the warp count read 0 so they don't touch uninitialized slots.
+    if (warp == 0) {
+        double bsum = (lane < n_warps) ? s_sum[lane]    : 0.0;
+        double bsq  = (lane < n_warps) ? s_sum_sq[lane] : 0.0;
+        bsum = warp_reduce_sum(bsum);
+        bsq  = warp_reduce_sum(bsq);
+        if (lane == 0) {
+            block_sums[blockIdx.x]    = bsum;
+            block_sum_sqs[blockIdx.x] = bsq;
         }
-        __syncthreads();
-    }
-
-    if (tid == 0) {
-        block_sums[blockIdx.x]    = s_sum[0];
-        block_sum_sqs[blockIdx.x] = s_sum_sq[0];
     }
 }
 
@@ -80,12 +108,12 @@ MCResult launch_european_mc(const OptionSpec& opt, const MCConfig& cfg) {
     int device = 0;
     CUDA_CHECK(cudaGetDevice(&device));
 
-    const unsigned    threads     = cfg.threads_per_block;
-    const std::size_t shmem_bytes = std::size_t{2} * threads * sizeof(double);
+    const unsigned threads = cfg.threads_per_block;
 
     // Grid sizing. blocks == 0 means "fill the device": ask the occupancy API how
-    // many blocks of this kernel fit per SM at this block size + shared-mem usage,
-    // times the SM count. The grid-stride loop decouples grid size from n_paths.
+    // many blocks of this kernel fit per SM at this block size, times the SM
+    // count. The kernel now uses only static shared memory, so the dynamic
+    // shared-memory request is 0. The grid-stride loop decouples grid from paths.
     unsigned blocks = cfg.blocks;
     if (blocks == 0) {
         int sm_count = 0;
@@ -95,7 +123,7 @@ MCResult launch_european_mc(const OptionSpec& opt, const MCConfig& cfg) {
         int blocks_per_sm = 0;
         CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
             &blocks_per_sm, mc_european_kernel,
-            static_cast<int>(threads), shmem_bytes));
+            static_cast<int>(threads), 0));
 
         blocks = static_cast<unsigned>(sm_count) *
                  static_cast<unsigned>(blocks_per_sm);
@@ -104,8 +132,7 @@ MCResult launch_european_mc(const OptionSpec& opt, const MCConfig& cfg) {
         }
     }
 
-    // For small runs, don't launch more threads than there are paths — the extra
-    // threads would just do zero loop iterations and write zeros.
+    // For small runs, don't launch more threads than there are paths.
     if (cfg.n_paths > 0) {
         const std::size_t total = static_cast<std::size_t>(blocks) * threads;
         if (total > cfg.n_paths) {
@@ -120,10 +147,27 @@ MCResult launch_european_mc(const OptionSpec& opt, const MCConfig& cfg) {
     CUDA_CHECK(cudaMalloc(&d_block_sums,    blocks * sizeof(double)));
     CUDA_CHECK(cudaMalloc(&d_block_sum_sqs, blocks * sizeof(double)));
 
-    mc_european_kernel<<<blocks, threads, shmem_bytes>>>(
+    // Time just the kernel with CUDA events. The events bracket the async launch.
+    // Synchronizing on the stop event both reads the elapsed time and serves as
+    // the wait-for-completion that surfaces any in-kernel fault.
+    cudaEvent_t start = nullptr;
+    cudaEvent_t stop  = nullptr;
+    CUDA_CHECK(cudaEventCreate(&start));
+    CUDA_CHECK(cudaEventCreate(&stop));
+
+    CUDA_CHECK(cudaEventRecord(start));
+    mc_european_kernel<<<blocks, threads>>>(
         opt, cfg.n_paths, static_cast<unsigned long long>(cfg.seed),
         d_block_sums, d_block_sum_sqs);
-    CUDA_CHECK_KERNEL();
+    CUDA_CHECK(cudaEventRecord(stop));
+
+    CUDA_CHECK(cudaGetLastError());          // a bad launch config surfaces here
+    CUDA_CHECK(cudaEventSynchronize(stop));  // wait + catch in-kernel faults
+
+    float kernel_ms = 0.0f;
+    CUDA_CHECK(cudaEventElapsedTime(&kernel_ms, start, stop));
+    CUDA_CHECK(cudaEventDestroy(start));
+    CUDA_CHECK(cudaEventDestroy(stop));
 
     std::vector<double> h_sums(blocks);
     std::vector<double> h_sum_sqs(blocks);
@@ -162,6 +206,7 @@ MCResult launch_european_mc(const OptionSpec& opt, const MCConfig& cfg) {
         .price     = price,
         .std_error = std_error,
         .n_paths   = cfg.n_paths,
+        .kernel_ms = static_cast<double>(kernel_ms),
     };
 }
 
