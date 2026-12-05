@@ -1,189 +1,159 @@
 # cuPricer
 
-> From-scratch CUDA Monte Carlo option pricer in modern C++23, validated against closed-form Black-Scholes.
+CUDA Monte Carlo European option pricing, validated against Black-Scholes.
+The current implementation uses C++20 for both host and device code.
 
-cuPricer prices European options by Monte Carlo simulation on the GPU, with every
-result checked against the analytic Black-Scholes price. The kernel, reduction, and
-host orchestration are written from scratch — the only library leaned on for the
-core algorithm is cuRAND, for the normal random draws.
+## Phase 2 features
 
-This is **Phase 1**: European vanilla options, validated. See the [Roadmap](#roadmap)
-for what comes next.
+- Calls and puts under GBM with plain or antithetic Monte Carlo.
+- Shared-memory and warp-shuffle block reductions.
+- Float payoff arithmetic with double statistics, or double throughout.
+- Mergeable Welford statistics for stable variance estimation.
+- Occupancy-based automatic grids, plus explicit block and thread controls.
+- CUDA-event kernel time and host end-to-end pricing time.
+- Serial CPU baseline.
+- Standalone shared/warp/CUB/Thrust reduction comparisons.
+- Existing European tests plus reduction agreement, antithetic, and
+  seed-dispersion checks.
 
----
+The fused pricing kernels retain intermediates in registers and write one
+statistics record per block. Only the standalone reduction benchmark
+materializes an input array.
 
-## Features
+cuRAND supplies Philox normal draws. CUB and Thrust are benchmark dependencies
+from CUDA Toolkit headers, not dependencies of the core pricing algorithm.
 
-- GPU Monte Carlo pricing of European **calls and puts** under geometric Brownian motion.
+## Build and run
 
-- Hand-written CUDA kernel with a shared-memory block reduction; the final cross-block
-  reduction runs on the host so results are **bitwise-reproducible** for a fixed seed and
-  launch geometry.
+Use CUDA Toolkit 12.x or newer with a supported C++20 host compiler,
+CMake 3.24+, and an NVIDIA GPU supported by that toolkit.
+No C++23 standard library is required.
 
-- Reports both the price estimate **and its standard error**, so correctness is judged
-  statistically — the analytic price should fall inside the MC confidence interval —
-  rather than against a hand-tuned tolerance.
-
-- Modern C++23 public API: input validation via `std::expected`, formatted output via
-  `std::print`.
-
-- Occupancy-based grid sizing on top of a grid-stride kernel, which decouples grid size
-  from path count.
-
-- GoogleTest suite covering the oracle, a five-sigma accuracy gate, the `1/sqrt(N)`
-  convergence rate, put-call parity, and every input-validation path.
-
----
-
-## Requirements
-
-| Component     | Minimum            | Notes                                                                 |
-
-| ------------- | ------------------ | --------------------------------------------------------------------- |
-
-| NVIDIA GPU    | any CUDA-capable   | the GPU-dependent tests must run on the GPU machine                   |
-
-| CUDA Toolkit  | 12.x               | 13.3+ enables C++23 *device* code; otherwise device code stays C++20  |
-
-| CMake         | 3.24               | for `CUDA_ARCHITECTURES native`; 3.25+ for the C++23 device bump      |
-
-| Host compiler | GCC 14+ / Clang 17+| needs a C++23 standard library (`std::print`, `std::expected`)        |
-
-| Ninja         | optional           | recommended — noticeably faster `.cu` rebuilds                        |
-
-The first configure needs network access to fetch GoogleTest. Check your toolchain with
-`nvcc --version` and `cmake --version`.
-
----
-
-## Build
+The first test build fetches GoogleTest.
 
 ```bash
-cmake -B build -G Ninja
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-```
-
-Drop `-G Ninja` to use Make instead. The configure step prints the detected CUDA version
-and the resolved host/device C++ standards.
-
-## Run
-
-```bash
-./build/mc_pricer
-```
-
-Sample output:
-
-```
-European call | S=100.00 K=100.00 r=0.0500 sigma=0.2000 T=1.00
-paths      : 10000000
-MC price   : 10.45....
-std error  : 0.00....
-analytic   : 10.450584
-difference : +0.00....  (+0.xx std errors)
-95% CI     : [10.45...., 10.45....]  analytic INSIDE
-```
-
-The headline number is the difference expressed in **standard errors**. For a correct
-kernel it sits comfortably under 2 almost every run; a large value means a bug, not bad luck.
-
-## Test
-
-```bash
 ctest --test-dir build --output-on-failure
+./build/mc_pricer
+./build/mc_benchmark 1000000 5 > benchmark.csv
 ```
 
-The `test_european` suite covers:
+See [QuickStart.md](QuickStart.md) for profiling and validation commands.
+The benchmark output contains metadata and two separate CSV tables.
 
-- **Oracle** — analytic call/put match the canonical ATM benchmarks.
-- **Accuracy** — MC lands within 5 standard errors of analytic (fixed seed).
-- **Convergence** — the standard error shrinks at the `1/sqrt(N)` rate. This catches a
-  class of bug a point estimate cannot see: correlated paths or threads sharing an RNG
-  stream can land near the right price yet converge at the wrong rate.
-- **Parity** — put-call parity holds on the MC estimates directly (needs no oracle).
-- **Validation** — every malformed input is rejected before a kernel launches.
+## API
 
----
+```cpp
+qmc::MCConfig cfg;
+cfg.n_paths = 1'000'000;
+cfg.antithetic = true;
+cfg.precision = qmc::Precision::Double;
+cfg.reduction = qmc::Reduction::Warp;
 
-## Project structure
-
-```
-cupricer/
-
-├── CMakeLists.txt
-
-├── README.md
-
-├── QUICK_START.md
-
-├── include/
-
-│   └── qmc/
-
-│       ├── option.hpp            # OptionSpec: contract + market state
-
-│       ├── mc_config.hpp         # MCConfig: paths, seed, launch geometry
-
-
-│       ├── black_scholes.hpp     # closed-form oracle (declarations)
-
-│       ├── cuda_check.hpp        # CUDA_CHECK error-handling macros
-
-│       ├── pricer.hpp            # C++23 public API -> std::expected<MCResult, Error>
-
-│       └── detail/
-
-│           └── mc_launch.hpp     # C++20-clean host/device boundary
-
-├── src/
-
-│   ├── black_scholes.cpp         # C++23 host: analytic price via std::erf
-
-
-│   ├── pricer.cu                 # C++20 device: kernel + reduction + launcher
-
-│   └── main.cpp                  # C++23 host: run, validate vs BS, print
-
-└── tests/
-
-    └── test_european.cpp         # GoogleTest suite
+auto result = qmc::price_european(option, cfg);
 ```
 
----
+`PriceResult` is a C++20 result struct with `ok`, `value`, and `error` members.
+Invalid inputs return an error.
+CUDA runtime failures currently abort via `CUDA_CHECK`.
 
-## Design notes
+Valid inputs still need reasonable numerical magnitudes: overflow, underflow,
+and float rounding are possible for extreme contracts.
+Float mode is experimental; use double as the pricing reference.
+The model currently has no dividend yield.
 
-- **Standard split.** Host-only translation units compile as C++23; the single `.cu`
-  and its boundary header stay C++20-clean, because nvcc compiles a `.cu` file's host half
-  at the *device* standard. The boundary lives in `include/qmc/detail/mc_launch.hpp`, which
-  is why `std::expected` appears only one layer above it, in `pricer.hpp`.
+`n_paths` counts payoff evaluations.
+In antithetic mode it must be even and at least four.
+Each pair uses Z and -Z; its discounted average is one observation.
+Standard errors use the variance of pair averages and N/2 observations,
+not N independent legs. Plain mode requires at least two paths.
 
-- **Two error channels.** Bad *inputs* are recoverable and reported through `std::expected`;
-  genuine *device* failures (out-of-memory, launch faults) abort loudly via `CUDA_CHECK`.
-  Different kinds of problem, different mechanisms.
+Reproducibility applies to price and standard error for a fixed seed,
+launch geometry, mode, executable, and environment. Timings vary.
+Different geometries, reductions, compiler options, and GPUs can change
+results. Welford merging changes Phase 1 rounding.
 
-- **Determinism by construction.** Per-thread RNG streams plus a host-ordered final
-  reduction make a run reproducible to the bit for a fixed seed and launch geometry — so
-  "did my number actually move?" after a kernel change is always answerable.
+## Statistical validation
 
----
+A correct estimator can miss a 95% interval about 5% of the time under
+the normal approximation. A five-sigma test is a regression gate,
+not proof of correctness.
+
+Reported standard errors alone cannot establish independent RNG streams.
+The seed-dispersion test compares across-run variance with reported
+variance using broad bounds. It is a diagnostic.
+
+Confidence intervals quantify sampling error; they do not cover numerical
+bias, monitoring bias, or model error.
+
+## Benchmark interpretation
+
+Pricing rows sweep 128, 256, and 512 threads, both reductions,
+both precisions, and both sampling methods.
+
+CPU rows use serial mt19937_64 and double arithmetic.
+GPU rows use cuRAND Philox.
+These implement the same estimator with different random samples.
+This is not a comparison against an optimized multicore CPU engine.
+
+One warm-up precedes each case.
+Reported times are medians of repeated calls with the same seed.
+
+GPU kernel time includes RNG initialization, simulation, and block reduction.
+Total time includes allocation, events, transfers, host merging, and cleanup.
+Each measured call allocates anew.
+Kernel throughput is not whole-application speedup.
+
+`total_ms_times_se_squared` is a lower-is-better local efficiency proxy.
+Under variance proportional to 1/N, it approximates the cost of reaching
+equal sampling error. It excludes bias and is not a substitute for an
+accuracy convergence study.
+
+Standalone reduction rows compare identical resident arrays with exact
+binary-fraction reference sums. All return a host scalar.
+
+Allocation and initial upload are excluded.
+Launches, synchronization, result retrieval, and any internal Thrust
+allocation are included. CUB scratch space is preallocated.
+
+`effective_input_GB_per_s` counts input bytes once, so it is not measured
+DRAM bandwidth. Custom reductions use two kernels with 256 threads.
+The benchmark validates results before reporting them.
 
 ## Roadmap
 
-- **Phase 1 — European vanilla, validated.** ✅ *(current)*
+- Phase 1: European vanilla and analytical validation. Complete.
+- Phase 2: Shared versus warp reductions, CUB/Thrust comparisons,
+  precision and block sweeps, serial CPU baseline, stable statistics,
+  and antithetic variates. Implemented; validate and measure on the GPU
+  before making performance claims.
+- Phase 2 follow-up: Multicore CPU Monte Carlo using C++20 threads,
+  documented random-stream partitioning, local statistics, and a
+  deterministic final merge. Retain the serial CPU baseline.
+- Phase 3: Arithmetic Asian and barrier paths. Start with geometric Asian
+  analytical validation and control variates. Define discrete versus
+  continuous barrier monitoring; add crossing corrections and time-step
+  convergence where appropriate.
+- Phase 4: Pathwise and likelihood-ratio Greeks, common random numbers
+  for finite differences, portfolio batching, and deeper benchmarks.
+  Use Nsight measurements for coalescing, register pressure, occupancy,
+  and a light roofline analysis.
+- Phase 5: Bermudan puts via Longstaff-Schwartz. Scaled bases,
+  stable regression, independent policy training and evaluation paths,
+  and a CPU reference.
+- Phase 6: American exercise-grid convergence, plus an independent
+  tree/PDE reference. Preserve the planned finite-difference fork:
+  Crank-Nicolson using cuSPARSE tridiagonal solvers or handwritten
+  cyclic reduction. American exercise also needs an obstacle treatment,
+  such as projection or an appropriate complementarity solver.
+- Later: Sobol quasi-Monte Carlo with randomized replicates for error
+  estimation, custom counter-based Philox validated before replacing
+  cuRAND, Heston, and richer exotics.
 
-- **Phase 2 — Reductions, properly.** Warp-shuffle block reduction (`__shfl_down_sync`),
-  benchmarked against `cub::DeviceReduce` and `thrust::reduce`; single- vs double-precision
-  throughput; coalescing and occupancy tuning.
+Antithetic variates are now in Phase 2.
+Control variates move to Phase 3.
 
-- **Phase 3 — Path-dependent options.** Multi-step path simulation for arithmetic-average
-  Asian and barrier options — where Monte Carlo earns its keep, with no closed form to lean on.
-
-- **Phase 4 — Greeks + benchmarking.** Pathwise and likelihood-ratio Greeks, throughput
-  comparison against a CPU baseline, and light roofline analysis.
-
-- **Later.** A from-scratch counter-based Philox RNG to drop the cuRAND dependency;
-  variance reduction (antithetic and control variates, Sobol quasi-Monte-Carlo); and a
-  finite-difference fork (Crank-Nicolson via cuSPARSE `gtsv` or a hand-rolled cyclic reduction).
-
----
+Keep profiling in the workflow throughout.
+Occupancy is a constraint and a diagnostic, not an objective to maximize
+blindly. Kernel timing alone does not establish a roofline.

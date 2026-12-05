@@ -1,68 +1,105 @@
-# Quick Start
+# Quick start
 
-A copy-paste path from clone to a validated price. For the full picture see [README.md](README.md).
-
-## 1. Prerequisites
-
-- NVIDIA GPU + CUDA Toolkit **12.x or newer** (13.3+ for C++23 device code)
-- **CMake 3.24+**, a **C++23 host compiler** (GCC 14+ / Clang 17+), and ideally **Ninja**
-- Network access on the first build (CMake fetches GoogleTest)
-
-Verify the toolchain:
+## Build and test
 
 ```bash
-nvcc --version      # CUDA toolkit version
-cmake --version     # need >= 3.24
-g++ --version       # need a C++23 stdlib (GCC 14+)
-```
+nvcc --version
+cmake --version
+nvidia-smi
 
-## 2. Build
-
-```bash
-cmake -B build -G Ninja
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-```
 
-Configure prints the detected CUDA version and the host/device C++ standards it settled on.
-
-## 3. Run
-
-```bash
+ctest --test-dir build --output-on-failure
 ./build/mc_pricer
 ```
 
-You want the difference, shown in standard errors, to be small (well under 2) and the
-analytic price reported as `INSIDE` the 95% confidence interval.
-
-## 4. Test
+Use a C++20 host compiler supported by your CUDA Toolkit.
+Select compilers on a fresh build directory if necessary:
 
 ```bash
-ctest --test-dir build --output-on-failure
+cmake -S . -B build-gcc -G Ninja \
+  -DCMAKE_CXX_COMPILER=g++ \
+  -DCMAKE_CUDA_HOST_COMPILER=g++
 ```
 
-All cases should pass. The statistical and convergence tests launch real kernels, so run
-this on the GPU machine.
+The default architecture is `native`.
+Override it explicitly when cross-compiling, for example:
 
----
+```bash
+cmake -S . -B build-ada -G Ninja \
+  -DCMAKE_CUDA_ARCHITECTURES=89
+```
 
-## Troubleshooting
+Architecture 89 targets Ada GPUs.
+The target GPU must be supported by the installed toolkit.
 
-- **`fatal error: print: No such file` or `std::println is not a member of std`**
-  Your host standard library is too old. Point CMake at GCC 14+:
-  ```bash
-  cmake -B build -G Ninja \
-        -DCMAKE_CXX_COMPILER=g++-14 \
-        -DCMAKE_CUDA_HOST_COMPILER=g++-14
-  ```
+## Benchmarks
 
-- **CUDA architecture detection fails at configure time**
-  `CUDA_ARCHITECTURES native` probes the installed GPU, so `nvcc` must be on your `PATH`
-  when you run the configure step.
+```bash
+./build/mc_benchmark 1000000 5 > benchmark.csv
+./build/mc_benchmark 4000000 5 > benchmark-4m.csv
+```
 
-- **Tests fail to launch / "no CUDA-capable device"**
-  The accuracy, convergence, and parity tests need a real NVIDIA device. Run the suite on
-  the GPU machine, not a CPU-only box.
+Arguments are:
 
-- **FetchContent can't reach GitHub**
-  The first configure clones GoogleTest from `github.com`. Make sure outbound network
-  access is available, or pre-populate CMake's FetchContent cache.
+1. An even payoff count from 4 through 16000000.
+2. A repetition count from 1 through 100.
+
+Defaults are 1000000 and 5.
+Start with a small run to catch build or runtime problems:
+
+```bash
+./build/mc_benchmark 10000 1
+```
+
+The first CSV table covers pricing.
+The second covers standalone reductions.
+
+Compare total time at similar accuracy.
+Examine price, standard error, z score, and the efficiency proxy alongside
+throughput.
+
+The same fixed seed is reused for timing, so repetitions are not independent
+statistical experiments. Do not treat float results as validated merely
+because they are fast.
+
+The CPU baseline is currently serial.
+A multicore CPU version is planned as a Phase 2 follow-up.
+
+## Memory and synchronization checks
+
+```bash
+compute-sanitizer --tool memcheck \
+  ./build/test_european --gtest_filter='Phase2.*'
+
+compute-sanitizer --tool racecheck \
+  ./build/test_european --gtest_filter='Phase2.SmallAndPartialBlocks'
+
+compute-sanitizer --tool synccheck \
+  ./build/test_european --gtest_filter='Phase2.SmallAndPartialBlocks'
+
+compute-sanitizer --tool memcheck \
+  ./build/mc_benchmark 10000 1
+```
+
+## Profiling
+
+```bash
+nsys profile --trace=cuda --output=cupricer \
+  ./build/mc_benchmark 1000000 1
+
+ncu --set full --launch-count 1 ./build/mc_pricer
+```
+
+Profiler overhead changes timings.
+Use ordinary benchmark runs for reported times.
+
+Inspect register usage, achieved occupancy, memory traffic, and compute
+utilization before changing block sizes or adding buffers.
+Pricing keeps per-path values in registers, so a path array is not needed
+merely to demonstrate coalescing.
+
+If `nvcc` or GPU discovery fails, fix the toolkit/driver configuration first.
+GoogleTest needs network access on the first configure.
+Use `-DBUILD_TESTING=OFF` only when deliberately building without tests.

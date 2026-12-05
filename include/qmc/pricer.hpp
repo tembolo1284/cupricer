@@ -1,15 +1,14 @@
-// include/qmc/pricer.hpp
 #ifndef QMC_PRICER_HPP
 #define QMC_PRICER_HPP
 
-#include <bit>            // std::has_single_bit
+#include <bit>
+#include <cmath>
 #include <string_view>
 
-#include "qmc/detail/mc_launch.hpp"   // MCResult, detail::launch_european_mc
+#include "qmc/detail/mc_launch.hpp"
 
 namespace qmc {
 
-// Why a pricing request was rejected.
 enum class Error {
     InvalidSpot,
     InvalidStrike,
@@ -17,62 +16,111 @@ enum class Error {
     InvalidMaturity,
     NoPaths,
     InvalidBlockSize,
+    InvalidRate,
+    InvalidOptionType,
+    InvalidAntitheticCount,
+    InvalidMode,
 };
 
 [[nodiscard]] constexpr std::string_view error_message(Error e) noexcept {
     switch (e) {
-        case Error::InvalidSpot:       return "spot must be positive";
-        case Error::InvalidStrike:     return "strike must be positive";
-        case Error::InvalidVolatility: return "volatility must be positive";
-        case Error::InvalidMaturity:   return "maturity must be positive";
-        case Error::NoPaths:           return "n_paths must be non-zero";
-        case Error::InvalidBlockSize:  return "threads_per_block must be a power of two in [32, 1024]";
+        case Error::InvalidSpot:
+            return "spot must be finite and positive";
+        case Error::InvalidStrike:
+            return "strike must be finite and positive";
+        case Error::InvalidVolatility:
+            return "volatility must be finite and positive";
+        case Error::InvalidMaturity:
+            return "maturity must be finite and positive";
+        case Error::NoPaths:
+            return "at least two paths are required";
+        case Error::InvalidBlockSize:
+            return "block size must be a power of two in [32, 1024]";
+        case Error::InvalidRate:
+            return "rate must be finite";
+        case Error::InvalidOptionType:
+            return "invalid option type";
+        case Error::InvalidAntitheticCount:
+            return "antithetic mode needs an even path count >= 4";
+        case Error::InvalidMode:
+            return "invalid precision or reduction mode";
     }
+
     return "unknown error";
 }
 
-// Small C++20 replacement for std::expected<MCResult, Error>.
 struct PriceResult {
     bool ok{};
     MCResult value{};
     Error error{};
 };
 
-[[nodiscard]] inline PriceResult
-price_european(const OptionSpec& opt, const MCConfig& cfg) {
-    if (!(opt.spot > 0.0)) {
-        return PriceResult{false, {}, Error::InvalidSpot};
+// Validation itself does not require a GPU.
+inline bool validate(const OptionSpec& opt, const MCConfig& cfg, Error& error) {
+    auto reject = [&](Error e) {
+        error = e;
+        return false;
+    };
+
+    if (!std::isfinite(opt.spot) || opt.spot <= 0) {
+        return reject(Error::InvalidSpot);
     }
 
-    if (!(opt.strike > 0.0)) {
-        return PriceResult{false, {}, Error::InvalidStrike};
+    if (!std::isfinite(opt.strike) || opt.strike <= 0) {
+        return reject(Error::InvalidStrike);
     }
 
-    if (!(opt.vol > 0.0)) {
-        return PriceResult{false, {}, Error::InvalidVolatility};
+    if (!std::isfinite(opt.vol) || opt.vol <= 0) {
+        return reject(Error::InvalidVolatility);
     }
 
-    if (!(opt.maturity > 0.0)) {
-        return PriceResult{false, {}, Error::InvalidMaturity};
+    if (!std::isfinite(opt.maturity) || opt.maturity <= 0) {
+        return reject(Error::InvalidMaturity);
     }
 
-    if (cfg.n_paths == 0) {
-        return PriceResult{false, {}, Error::NoPaths};
+    if (!std::isfinite(opt.rate)) {
+        return reject(Error::InvalidRate);
+    }
+
+    if (opt.type != OptionType::Call && opt.type != OptionType::Put) {
+        return reject(Error::InvalidOptionType);
+    }
+
+    if (cfg.n_paths < 2) {
+        return reject(Error::NoPaths);
+    }
+
+    if (cfg.antithetic && (cfg.n_paths < 4 || cfg.n_paths % 2 != 0)) {
+        return reject(Error::InvalidAntitheticCount);
     }
 
     if (!std::has_single_bit(cfg.threads_per_block) ||
-        cfg.threads_per_block < 32u ||
-        cfg.threads_per_block > 1024u) {
-        return PriceResult{false, {}, Error::InvalidBlockSize};
+        cfg.threads_per_block < 32 ||
+        cfg.threads_per_block > 1024) {
+        return reject(Error::InvalidBlockSize);
     }
 
-    return PriceResult{
-        true,
-        detail::launch_european_mc(opt, cfg),
-        {}
-    };
+    if ((cfg.precision != Precision::Float &&
+         cfg.precision != Precision::Double) ||
+        (cfg.reduction != Reduction::Shared &&
+         cfg.reduction != Reduction::Warp)) {
+        return reject(Error::InvalidMode);
+    }
+
+    return true;
 }
 
-}  // namespace qmc
+[[nodiscard]] inline PriceResult
+price_european(const OptionSpec& opt, const MCConfig& cfg) {
+    Error error{};
 
-#endif  // QMC_PRICER_HPP
+    if (!validate(opt, cfg, error)) {
+        return {false, {}, error};
+    }
+
+    return {true, detail::launch_european_mc(opt, cfg), {}};
+}
+
+} // namespace qmc
+
+#endif
