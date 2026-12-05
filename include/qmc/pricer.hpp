@@ -24,6 +24,8 @@ enum class Error {
     UnsupportedPrecision,
     InvalidWorkerCount,
     NumericalFailure,
+    InvalidRiskRequest,
+    InvalidPortfolio,
 };
 
 [[nodiscard]] constexpr std::string_view error_message(Error e) noexcept {
@@ -39,7 +41,7 @@ enum class Error {
         case Error::NoPaths:
             return "at least two paths are required";
         case Error::InvalidBlockSize:
-            return "block size must be a power of two in [32, 1024]";
+            return "block size must be a supported power of two";
         case Error::InvalidRate:
             return "rate must be finite";
         case Error::InvalidOptionType:
@@ -56,6 +58,10 @@ enum class Error {
             return "CPU workers must be in [0, 1024]";
         case Error::NumericalFailure:
             return "non-finite pricing statistics";
+        case Error::InvalidRiskRequest:
+            return "invalid or unsupported Greek estimator or bump";
+        case Error::InvalidPortfolio:
+            return "invalid batch or incompatible portfolio models";
     }
 
     return "unknown error";
@@ -67,7 +73,6 @@ struct PriceResult {
     Error error{};
 };
 
-// Validation itself does not require a GPU.
 inline bool validate(
     const OptionSpec& opt,
     const MCConfig& cfg,

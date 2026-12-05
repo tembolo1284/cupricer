@@ -21,31 +21,32 @@ Commands:
   run [TARGET] [ARGS...]     Run an existing executable; does not build
   test [CTEST_ARGS...]       Run existing tests; does not build
   benchmark [ARGS...]       Run the path benchmark; does not build
-  clean                     Clean compiled outputs, retaining CMake configuration
+  risk [ARGS...]            Run the Greeks/portfolio benchmark; does not build
+  clean                     Clean outputs, retaining CMake configuration
   help                      Show this help
 
 Run targets:
   demo         path_demo (default for CUDA)
   pricer       mc_pricer
   benchmark    path_benchmark (default for CPU)
+  risk         risk_benchmark
   reductions   mc_benchmark
 
 Examples:
   ./build.sh build
   ./build.sh test
   ./build.sh run
-  ./build.sh run pricer
-  ./build.sh benchmark 100000 32 4 5
+  ./build.sh risk 100000 4 5
   ./build.sh --cpu build
-  ./build.sh --cpu test -R PathCPU
-  ./build.sh --cpu benchmark 100000 32 8 5
+  ./build.sh --cpu test -R RiskCPU
+  ./build.sh --cpu risk 100000 8 5
   ./build.sh --debug build
   ./build.sh clean
 
 Environment overrides:
   QMC_JOBS                Parallel build jobs (default: nproc, or 4)
   QMC_CUDA_ROOT           Pinned toolkit root (default: /usr/local/cuda-12.6)
-  QMC_CXX_COMPILER        C++ compiler (pinned profile default: /usr/bin/g++-11)
+  QMC_CXX_COMPILER        C++ compiler (pinned default: /usr/bin/g++-11)
   QMC_CUDA_HOST_COMPILER  nvcc host compiler (pinned default: C++ compiler above)
   QMC_CUDA_ARCHITECTURES  Target architecture (pinned default: 89-real)
 
@@ -66,36 +67,14 @@ need() {
 
 while (($#)); do
     case "$1" in
-        --cuda126)
-            PROFILE=cuda126
-            shift
-            ;;
-        --cpu)
-            PROFILE=cpu
-            shift
-            ;;
-        --system)
-            PROFILE=system
-            shift
-            ;;
-        --debug)
-            BUILD_TYPE=Debug
-            shift
-            ;;
-        -h|--help)
-            usage
-            exit 0
-            ;;
-        --)
-            shift
-            break
-            ;;
-        -*)
-            fail "Unknown option: $1. Use ./build.sh help."
-            ;;
-        *)
-            break
-            ;;
+        --cuda126) PROFILE=cuda126; shift ;;
+        --cpu) PROFILE=cpu; shift ;;
+        --system) PROFILE=system; shift ;;
+        --debug) BUILD_TYPE=Debug; shift ;;
+        -h|--help) usage; exit 0 ;;
+        --) shift; break ;;
+        -*) fail "Unknown option: $1. Use ./build.sh help." ;;
+        *) break ;;
     esac
 done
 
@@ -125,7 +104,6 @@ configure() {
         "-DCMAKE_BUILD_TYPE=$BUILD_TYPE"
     )
 
-    # Honor an existing generator. Prefer Ninja on a new directory.
     if [[ ! -f "$BUILD_DIR/CMakeCache.txt" ]] &&
         command -v ninja >/dev/null 2>&1; then
         options+=(-G Ninja)
@@ -183,21 +161,23 @@ run_target() {
     local executable
 
     case "$target" in
-        demo)       executable=path_demo ;;
-        pricer)     executable=mc_pricer ;;
-        benchmark)  executable=path_benchmark ;;
+        demo) executable=path_demo ;;
+        pricer) executable=mc_pricer ;;
+        benchmark) executable=path_benchmark ;;
         reductions) executable=mc_benchmark ;;
+        risk) executable=risk_benchmark ;;
         *) fail "Unknown run target: $target" ;;
     esac
 
-    if [[ "$PROFILE" == cpu && "$target" != benchmark ]]; then
-        fail "CPU-only mode provides the benchmark target. Use --cpu benchmark."
+    if [[ "$PROFILE" == cpu &&
+          "$target" != benchmark &&
+          "$target" != risk ]]; then
+        fail "CPU-only mode provides benchmark and risk targets."
     fi
 
     [[ -x "$BUILD_DIR/$executable" ]] ||
         fail "Executable missing. Run build for this profile first."
 
-    # Run from the repository root even when invoked from elsewhere.
     cd -- "$ROOT_DIR"
     exec "$BUILD_DIR/$executable" "$@"
 }
@@ -206,11 +186,9 @@ case "$COMMAND" in
     help)
         usage
         ;;
-
     configure)
         configure "$@"
         ;;
-
     build)
         jobs="${QMC_JOBS:-}"
 
@@ -228,7 +206,6 @@ case "$COMMAND" in
         configure "$@"
         cmake --build "$BUILD_DIR" --parallel "$jobs"
         ;;
-
     run)
         target=demo
 
@@ -243,24 +220,23 @@ case "$COMMAND" in
 
         run_target "$target" "$@"
         ;;
-
     benchmark)
         run_target benchmark "$@"
         ;;
-
+    risk)
+        run_target risk "$@"
+        ;;
     test)
         need ctest
         configured
         ctest --test-dir "$BUILD_DIR" --output-on-failure "$@"
         ;;
-
     clean)
         (($# == 0)) || fail "clean takes no arguments"
         need cmake
         configured
         cmake --build "$BUILD_DIR" --target clean
         ;;
-
     *)
         fail "Unknown command: $COMMAND. Use ./build.sh help."
         ;;

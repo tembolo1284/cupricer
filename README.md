@@ -1,34 +1,29 @@
 # cuPricer
 
-C++20/CUDA Monte Carlo option pricing under constant-parameter geometric
-Brownian motion.
+C++20/CUDA Monte Carlo pricing and risk under constant-parameter GBM.
 
 ## Implemented
 
-- European calls and puts, validated against Black-Scholes.
-- Arithmetic and geometric Asian options.
-- Geometric-Asian control variate for arithmetic Asian pricing.
-- Up-and-out and down-and-out barriers.
-- Discrete and continuous barrier monitoring.
+- European calls and puts, with Black-Scholes price and Greek references.
+- Arithmetic and geometric Asians, with a geometric control variate.
+- Up-and-out and down-and-out barriers with discrete or continuous monitoring.
 - Discrete fixed-strike and floating-strike lookbacks, calls and puts.
-- Antithetic sampling with pair-level standard errors.
-- Serial and multithreaded CPU pricing using Random123 Philox.
-- Reusable GPU buffers and timing events.
-- Fresh versus reused GPU workspace benchmarks.
-- Shared-memory and warp-shuffle reductions.
-- Phase 2 float/double and CUB/Thrust reduction benchmarks.
+- Antithetic sampling, stable moments, and observation-level standard errors.
+- Serial and multicore CPU pricing with Random123 Philox.
+- Reusable CUDA workspaces, shared-memory and warp reductions.
+- Common-random-number finite-difference delta, gamma, and vega.
+- Pathwise delta/vega for Europeans and Asians.
+- European likelihood-ratio delta.
+- Batched estimates and covariance-aware risk for a single-model European book.
 
-All 28 tests passed on the CUDA 12.6 setup.
+The path/risk engines use double precision. Phase 2 retains float payoff
+arithmetic with double statistics, its serial `std::mt19937_64` baseline,
+and CUB/Thrust benchmarks.
 
-The path engine uses double precision. The Phase 2 European API also
-supports float payoff arithmetic with double statistical accumulation.
-
-Dividends, rebates, knock-ins, continuous lookbacks, stochastic volatility,
-and early exercise are not implemented yet.
+There are no dividends, rebates, knock-ins, continuous lookbacks,
+or early exercise.
 
 ## Build and run
-
-The build script defaults to the validated CUDA 12.6, GCC 11, and Ada setup:
 
 ```bash
 chmod +x build.sh
@@ -36,62 +31,62 @@ chmod +x build.sh
 ./build.sh build
 ./build.sh test
 ./build.sh run
+./build.sh risk 100000 4 5
 ```
 
-Other common commands:
+The default is the validated CUDA 12.6/GCC 11/Ada profile.
+Use `--cpu` before the command for CPU-only builds.
 
-```bash
-./build.sh run pricer
-./build.sh benchmark 100000 32 4 5
+Run, test, benchmark, and risk do not rebuild automatically.
 
-./build.sh --cpu build
-./build.sh --cpu test
-./build.sh --cpu benchmark 100000 32 4 5
+Phase 3's suite passed on the CUDA 12.6 setup.
+Phase 4's CPU suite passes locally; the new GPU risk kernel still needs
+validation on that setup.
 
-./build.sh clean
-./build.sh help
-```
-
-Build configures and compiles. Run, test, and benchmark use existing
-executables without rebuilding automatically.
-
-The first configure fetches pinned Random123 headers and GoogleTest
-sources. The default CUDA build needs the toolkit at
-`/usr/local/cuda-12.6` and GCC 11 at `/usr/bin/g++-11`.
-
-See the quick start for alternate profiles, debugging, configuration,
-and profiling.
+CTest lists the current tests without a count embedded in documentation.
 
 ## Documentation
 
-- [Quick start](docs/quick_start.md): builds, tests, benchmarks, and diagnostics.
-- [Architecture](docs/architecture.md): APIs, ownership, RNG mapping, and timing.
-- [CUDA tutorial](docs/tutorial.md): threads, paths, reductions, and profiling.
-- [Financial mathematics](docs/financial_math.md): models, payoffs, and estimators.
+- [Quick start](docs/quick_start.md): profiles, tests, benchmarks, profiling.
+- [Architecture](docs/architecture.md): APIs, ownership, randomness, timing.
+- [CUDA tutorial](docs/tutorial.md): simulation, threads, reductions, performance.
+- [Financial mathematics](docs/financial_math.md): products and estimators.
+- [Greeks](docs/greeks.md): derivatives, bump bias, covariance, and examples.
+
+## Dependencies
+
+CMake pins exact commits. Release names identify those commits:
+
+| Dependency | Release | Commit |
+| --- | --- | --- |
+| Random123 | v1.14.0 | `726a093cd9a73f3ec3c8d7a70ff10ed8efec8d13` |
+| GoogleTest | v1.17.0 | `52eb8108c5bdec04579160ae17225d66034bd723` |
+
+Random123 is header-only.
+GoogleTest is fetched when testing is enabled.
+cuRAND, CUB, and Thrust come from the selected CUDA Toolkit.
 
 ## Roadmap
 
-1. European vanilla pricing and analytical validation. Implemented.
-2. Reduction algorithms, precision comparisons, CPU baseline, and antithetic
-   variates. Implemented.
-3. Asian, barrier, and discrete lookback pricing with explicit monitoring
-   conventions and control variates. Implemented, together with multicore
-   CPU pricing and reusable GPU workspaces.
-4. Pathwise and likelihood-ratio Greeks, finite differences with common
-   random numbers, portfolio batching, and measured roofline analysis.
-   Continue tuning coalescing, register use, and occupancy from profiler
-   evidence.
-5. Bermudan puts using Longstaff-Schwartz, scaled regression bases, stable
-   solves, separate policy training/evaluation paths, and an independent
-   CPU reference.
-6. American exercise-grid convergence and tree/PDE validation. Preserve the
-   planned Crank-Nicolson fork using cuSPARSE tridiagonal solves or
-   handwritten cyclic reduction, with the obstacle treatment required
+1. European vanilla and analytical validation. Implemented.
+2. Reductions, precision comparisons, CPU baseline, antithetics. Implemented.
+3. Asians, barriers, discrete lookbacks, control variates, multicore CPU,
+   reusable GPU workspaces. Implemented.
+4. Greeks and portfolio batching. Implemented with the estimator restrictions
+   described in the docs. GPU validation and measured profiling remain.
+   The current batch launch does not yet share evolved path states
+   across contracts.
+5. Bermudan puts via Longstaff-Schwartz: scaled bases, stable regression,
+   independent policy training/evaluation, and a CPU reference.
+6. American exercise-grid convergence and tree/PDE validation.
+   Preserve the planned Crank-Nicolson fork with cuSPARSE tridiagonal
+   solves or cyclic reduction and the obstacle treatment needed
    for American exercise.
-7. Later: randomized Sobol with replicate-level error estimates, Heston,
-   richer exotics, continuous lookbacks, and a validated custom Philox
-   implementation. CPU Random123 and GPU cuRAND remain the RNG references
-   in the meantime.
+7. Later: randomized Sobol, Heston, continuous lookbacks, richer exotics,
+   and a validated custom Philox implementation replacing the
+   reference generators.
 
-Input errors return `PriceResult`. CUDA runtime failures currently abort.
-Sampling intervals do not account for numerical, monitoring, or model error.
+Input errors return result errors; CUDA runtime failures currently abort.
+
+Reported standard errors describe sampling uncertainty, not bias
+or model error.

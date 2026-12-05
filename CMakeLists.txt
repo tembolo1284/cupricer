@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(cuda_mc_pricer VERSION 0.3.0 LANGUAGES CXX)
+project(cuda_mc_pricer VERSION 0.4.0 LANGUAGES CXX)
 
 option(QMC_ENABLE_CUDA "Build CUDA pricing and benchmarks" ON)
 
@@ -15,6 +15,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Threads REQUIRED)
 include(FetchContent)
 
+# Random123 v1.14.0, fixed commit.
 FetchContent_Declare(random123
   GIT_REPOSITORY https://github.com/DEShawResearch/random123.git
   GIT_TAG 726a093cd9a73f3ec3c8d7a70ff10ed8efec8d13
@@ -33,6 +34,7 @@ add_library(qmc_cpu STATIC
   src/black_scholes.cpp
   src/paths.cpp
   src/cpu_pricer.cpp
+  src/risk.cpp
 )
 
 target_include_directories(qmc_cpu
@@ -47,6 +49,9 @@ target_link_libraries(qmc_cpu
   PUBLIC Threads::Threads
   PRIVATE qmc_flags
 )
+
+add_executable(risk_benchmark benchmarks/risk_benchmark.cpp)
+target_link_libraries(risk_benchmark PRIVATE qmc_cpu qmc_flags)
 
 add_executable(path_benchmark benchmarks/path_benchmark.cpp)
 target_link_libraries(path_benchmark PRIVATE qmc_cpu qmc_flags)
@@ -66,6 +71,7 @@ if(QMC_ENABLE_CUDA)
   add_library(qmc STATIC
     src/pricer.cu
     src/path_pricer.cu
+    src/risk.cu
   )
 
   target_link_libraries(qmc
@@ -82,6 +88,9 @@ if(QMC_ENABLE_CUDA)
   target_link_libraries(path_benchmark PRIVATE qmc)
   target_compile_definitions(path_benchmark PRIVATE QMC_WITH_CUDA=1)
 
+  target_link_libraries(risk_benchmark PRIVATE qmc)
+  target_compile_definitions(risk_benchmark PRIVATE QMC_WITH_CUDA=1)
+
   add_executable(path_demo src/path_demo.cpp)
   target_link_libraries(path_demo PRIVATE qmc qmc_flags)
 endif()
@@ -89,6 +98,7 @@ endif()
 include(CTest)
 
 if(BUILD_TESTING)
+  # GoogleTest v1.17.0, fixed commit.
   FetchContent_Declare(googletest
     GIT_REPOSITORY https://github.com/google/googletest.git
     GIT_TAG 52eb8108c5bdec04579160ae17225d66034bd723
@@ -99,12 +109,16 @@ if(BUILD_TESTING)
 
   include(GoogleTest)
 
-  add_executable(test_paths_cpu tests/test_paths_cpu.cpp)
+  add_executable(test_risk_cpu tests/test_risk_cpu.cpp)
+  target_link_libraries(test_risk_cpu
+    PRIVATE qmc_cpu qmc_flags GTest::gtest_main
+  )
+  gtest_discover_tests(test_risk_cpu)
 
+  add_executable(test_paths_cpu tests/test_paths_cpu.cpp)
   target_link_libraries(test_paths_cpu
     PRIVATE qmc_cpu qmc_flags GTest::gtest_main
   )
-
   gtest_discover_tests(test_paths_cpu)
 
   if(QMC_ENABLE_CUDA)
@@ -112,19 +126,21 @@ if(BUILD_TESTING)
       tests/test_european.cpp
       tests/test_phase2.cpp
     )
-
     target_link_libraries(test_european
       PRIVATE qmc qmc_flags GTest::gtest_main
     )
-
     gtest_discover_tests(test_european)
 
-    add_executable(test_paths_gpu tests/test_paths_gpu.cpp)
+    add_executable(test_risk_gpu tests/test_risk_gpu.cpp)
+    target_link_libraries(test_risk_gpu
+      PRIVATE qmc qmc_flags GTest::gtest_main
+    )
+    gtest_discover_tests(test_risk_gpu)
 
+    add_executable(test_paths_gpu tests/test_paths_gpu.cpp)
     target_link_libraries(test_paths_gpu
       PRIVATE qmc qmc_flags GTest::gtest_main
     )
-
     gtest_discover_tests(test_paths_gpu)
   endif()
 endif()

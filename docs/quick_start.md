@@ -1,9 +1,6 @@
 # Quick start
 
-## Default CUDA build
-
-The root `build.sh` defaults to CUDA 12.6, GCC 11, and architecture `89-real`.
-It reuses `build-cuda126`, matching the validated WSL setup.
+## Build and run
 
 ```bash
 chmod +x build.sh
@@ -12,197 +9,146 @@ chmod +x build.sh
 ./build.sh test
 ./build.sh run
 ./build.sh run pricer
+./build.sh risk 100000 4 5
 ```
 
-The commands have separate responsibilities:
+The default selects CUDA 12.6, GCC 11, and `89-real`, using `build-cuda126`.
+
+Build configures and compiles.
+Other commands use existing executables without rebuilding.
+Run defaults to the Phase 3 path demo.
+
+## Profiles and debug builds
+
+```bash
+./build.sh --cpu build
+./build.sh --cpu test
+./build.sh --cpu risk 100000 4 5
+
+./build.sh --system build
+
+./build.sh --debug build
+./build.sh --debug test
+```
+
+Profiles use `build-cuda126`, `build-cpu`, and `build-system`.
+Debug adds `-debug`.
+
+Use the same flags when launching or cleaning that build.
+The system profile can recreate the earlier driver/runtime mismatch.
+The pinned profile remains the validated choice for the current WSL setup.
+
+Use Release for timings.
+
+## Commands
 
 | Command | Behavior |
 | --- | --- |
-| `configure` | Configure CMake without compiling |
+| `configure` | Configure CMake only |
 | `build` | Configure and compile |
-| `run` | Run an existing executable |
-| `test` | Run existing tests through CTest |
-| `benchmark` | Run the existing path benchmark |
-| `clean` | Remove compiled outputs while retaining configuration |
-| `help` | Show commands, profiles, and environment overrides |
+| `run [target]` | Run an existing target |
+| `test [args]` | Run CTest, forwarding arguments |
+| `benchmark [args]` | Run Phase 3 path benchmarks |
+| `risk [args]` | Run Phase 4 Greeks/portfolio benchmarks |
+| `clean` | Clean outputs while retaining cache/dependencies |
+| `help` | Print options and environment overrides |
 
-Run, test, and benchmark do not rebuild automatically.
-
-Run defaults to `path_demo` for CUDA and `path_benchmark` for CPU-only mode.
-The script also works when invoked from outside the repository.
-
-To build, test, and launch in sequence:
+Run targets are `demo`, `pricer`, `benchmark`, `reductions`, and `risk`.
+CPU-only builds provide `benchmark` and `risk`.
 
 ```bash
-./build.sh build &&
-./build.sh test &&
-./build.sh run
-```
+./build.sh build && ./build.sh test && ./build.sh run
 
-A failure stops the sequence.
+./build.sh test -R Risk
+./build.sh --cpu test -R RiskCPU
 
-## Build profiles
-
-```bash
-./build.sh --cuda126 build
-./build.sh --cpu build
-./build.sh --system build
-```
-
-| Profile | Directory | Toolchain |
-| --- | --- | --- |
-| `--cuda126` | `build-cuda126` | CUDA 12.6, GCC 11, architecture 89 |
-| `--cpu` | `build-cpu` | Default C++ compiler, no CUDA |
-| `--system` | `build-system` | Default CUDA toolkit and compilers |
-
-`--cuda126` is the default.
-
-The system profile can reproduce a driver/runtime mismatch if the selected
-toolkit is too new for the installed driver. The pinned profile remains
-appropriate for the current WSL machine.
-
-Options such as `--cpu` and `--debug` go before the command.
-
-## Debug builds
-
-```bash
-./build.sh --debug build
-./build.sh --debug test
-./build.sh --debug run
-
-./build.sh --cpu --debug build
-./build.sh --cpu --debug test
-```
-
-Debug builds add `-debug` to the selected build directory.
-
-Supply the same profile and debug options when running, testing, or
-cleaning that build. Use Release builds for performance measurements.
-
-## Executables
-
-```bash
-./build.sh run demo
-./build.sh run pricer
-./build.sh run benchmark 100000 32 4 5
-./build.sh run reductions 1000000 5
-```
-
-| Target | Executable | Purpose |
-| --- | --- | --- |
-| `demo` | `path_demo` | Product examples and analytical references |
-| `pricer` | `mc_pricer` | European antithetic pricing example |
-| `benchmark` | `path_benchmark` | CPU and GPU path-pricing comparisons |
-| `reductions` | `mc_benchmark` | Phase 2 pricing and reduction comparisons |
-
-CPU-only mode provides the path benchmark.
-
-## Configuration and cleanup
-
-```bash
-./build.sh configure
 QMC_JOBS=8 ./build.sh build
-
 ./build.sh clean
-./build.sh --cpu clean
-
-./build.sh help
 ```
 
-Clean uses the CMake clean target. It retains the cache, downloaded
-dependencies, and configuration. Rebuild with the build command afterward.
-
-Additional CMake options can follow configure or build:
+Options precede commands.
+Additional CMake arguments follow configure/build:
 
 ```bash
-./build.sh --cpu configure -DBUILD_TESTING=OFF
 ./build.sh --cpu build -DBUILD_TESTING=ON
 ```
 
-The script prefers Ninja for new directories and honors an existing
-generator. If Ninja is unavailable, CMake selects its default generator.
+Compiler/toolkit changes need a fresh build directory.
+Clean retains the cache.
 
-Compiler/toolkit changes require a fresh build directory. Use CMake
-directly with a new directory for custom toolchain changes. Environment
-overrides are listed by `./build.sh help`.
+Use CMake directly with a new directory for custom toolchains.
+New directories prefer Ninja when available.
 
-The first configure fetches Random123 and GoogleTest at pinned commits.
-Existing local checkouts can be supplied through
-`FETCHCONTENT_SOURCE_DIR_RANDOM123` and
-`FETCHCONTENT_SOURCE_DIR_GOOGLETEST`.
+Dependency commits and release labels are in README.
+Local sources can be supplied with `FETCHCONTENT_SOURCE_DIR_RANDOM123`
+and `FETCHCONTENT_SOURCE_DIR_GOOGLETEST`.
 
 ## Benchmarks
 
 ```bash
-./build.sh benchmark 100000 32 4 5 > paths-100k.csv
-./build.sh benchmark 1000000 64 0 5 > paths-1m.csv
-
-./build.sh --cpu benchmark 1000000 64 8 5 > paths-cpu.csv
-
-./build.sh run reductions 1000000 5 > reductions-1m.csv
+./build.sh benchmark 1000000 64 8 5 > paths.csv
+./build.sh risk 1000000 8 5 > risk.csv
+./build.sh --cpu risk 1000000 8 5 > risk-cpu.csv
+./build.sh run reductions 1000000 5 > reductions.csv
 ```
 
-Path benchmark arguments are:
+Path arguments: even payoff count, steps, workers, repeats.
 
-1. Payoff count.
-2. Number of time steps.
-3. CPU worker count, with zero selecting automatically.
-4. Timing repetitions.
+Risk arguments: even base-path budget, workers, repeats.
+Workers zero means automatic selection.
 
-The benchmark uses calls, double precision, antithetic pairs, and a fixed
-seed. Payoff count must be even and at least four.
+One warm-up precedes each row.
+Fixed-seed timing repetitions are not independent statistical experiments.
 
-One warm-up precedes each row. Repeated fixed-seed timings are not
-independent statistical experiments.
+Finite differences evaluate several scenarios per base observation,
+so the path budget is not a count of all evolved paths.
 
-`gpu-fresh` includes workspace construction, pricing, and destruction.
-`gpu-reused` excludes construction and reuses buffers and events.
+Risk benchmarks use a four-position European book and sweep bumps.
 
-CPU timing includes allocation, RNG work, worker startup/join, and merging.
-Small workloads may be slower with multiple workers.
+For finite differences, `analytic_target` is the matching analytical
+finite-difference stencil, not the exact derivative.
+`z` measures sampling deviation from that target.
 
-Phase 2 `mc_benchmark` retains its original serial mt19937 baseline.
-Use `path_benchmark` for multicore comparisons.
+`gpu-batch` includes a portfolio observation row.
+`gpu-batch-marginals` and `gpu-individual` compare the same marginal
+workload. Their portfolio fields are NaN because covariance is not
+recovered from marginal SEs.
 
-For monitoring studies, use steps 1, 16, 64, and 256. Changing steps changes
-the Asian or discrete-lookback contract. Continuous GBM barriers target
-the same contract at every step count.
+Compare those two rows for launch batching rather than comparing
+unequal aggregate workloads.
 
-Compare estimates using standard errors. Reusing a seed across different
-step counts does not necessarily create a nested set of Brownian paths.
+Phase 2 `mc_benchmark` retains `std::mt19937_64` as its serial CPU baseline.
+Path and risk CPU engines use Random123 Philox.
 
-## Test selection
+For Asian/lookback studies, steps change the discrete contract.
+For continuous GBM barriers, bridge weighting targets the same contract
+at any step count.
+
+Compare using SEs and repeat across independent seeds as needed.
+
+## Diagnostics and profiling
 
 ```bash
-./build.sh test
-./build.sh test -R PathGPU
+compute-sanitizer --tool memcheck ./build-cuda126/test_risk_gpu
+compute-sanitizer --tool racecheck ./build-cuda126/test_risk_gpu
+compute-sanitizer --tool synccheck ./build-cuda126/test_risk_gpu
 
-./build.sh --cpu test
-./build.sh --cpu test -R PathCPU
+nsys profile --trace=cuda --output=risk \
+  ./build-cuda126/risk_benchmark 100000 4 1
+
+ncu --set full --launch-count 1 \
+  ./build-cuda126/risk_benchmark 100000 4 1
 ```
 
-CTest arguments are forwarded unchanged.
+Use ordinary runs for timing.
+Inspect spills, achieved occupancy, memory traffic, and compute utilization.
 
-With testing enabled, a CUDA build registers 28 tests. A CPU-only build
-registers the nine CPU path tests.
+A roofline study needs measured FLOPs and bytes plus appropriate device
+limits. Do not infer bandwidth from the size of the contract array.
 
-## GPU diagnostics
+Risk kernels support up to 256 threads with matching launch bounds.
+Existing price kernels retain their 1024-thread bounds.
 
-```bash
-compute-sanitizer --tool memcheck ./build-cuda126/test_paths_gpu
-compute-sanitizer --tool racecheck ./build-cuda126/test_paths_gpu
-compute-sanitizer --tool synccheck ./build-cuda126/test_paths_gpu
-
-nsys profile --trace=cuda --output=paths ./build-cuda126/path_demo
-ncu --set full --launch-count 1 ./build-cuda126/path_demo
-```
-
-Use ordinary runs for timing because profiling changes execution costs.
-
-Runtime error 35 indicates a driver/runtime mismatch. In WSL, the GPU
-driver comes from Windows. Install toolkit packages rather than Linux
-display drivers.
-
-The kernels retain `__launch_bounds__(1024)` to accommodate the supported
-maximum block size. This influences register allocation and may introduce
-spills, so it is also a performance consideration.
+Runtime error 35 indicates a runtime/driver mismatch.
+In WSL, the driver comes from Windows.
+Do not install Linux display drivers in the distribution.

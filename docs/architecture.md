@@ -1,194 +1,148 @@
 # Architecture
 
-## Public APIs
+## APIs and compatibility
 
-The project provides three pricing interfaces.
+Phase 2 `price_european` and Phase 3 `price_cpu`/`GpuWorkspace` remain available.
 
-| API | Purpose |
-| --- | --- |
-| `price_european(option, config)` | Phase 2 one-shot CUDA European pricing |
-| `price_cpu(contract, config, workers)` | Serial or multicore CPU path pricing |
-| `GpuWorkspace::price(contract, config)` | GPU path pricing with reusable resources |
+Phase 4 adds `risk_cpu`, `risk_batch_cpu`, and a separate `RiskWorkspace`.
+Risk results use `estimate.value`, rather than overloading a price field.
 
-The new path API requires double precision. The Phase 2 European API also
-supports float payoff arithmetic with double statistics.
+An `Evaluation` selects one metric per call.
+`Position` adds a quantity to a contract.
 
-For CPU pricing, one worker gives the serial baseline. Zero selects
-hardware concurrency, capped by useful chunks and 1024.
+Batch contract estimates are per unit.
+The optional portfolio output uses quantities.
 
-`Contract` wraps `OptionSpec` with a product, schedule, barrier settings,
-and an optional fixed geometric control coefficient.
+Path/risk engines require double precision.
+Risk calls accept block sizes of 32, 64, 128, or 256.
+Phase 2/3 retain their previous limits up to 1024.
 
-`MCConfig` retains payoff count, seed, antithetic mode, reduction,
-precision, and GPU geometry. GPU geometry is validated but does not
-affect CPU work partitioning.
-
-## Files and responsibilities
+## File responsibilities
 
 | File | Responsibility |
 | --- | --- |
-| `build.sh` | Build profiles, executable selection, tests, and cleanup |
-| `CMakeLists.txt` | Targets, dependencies, language standards, and tests |
-| `include/qmc/option.hpp` | Vanilla contract and market parameters |
-| `include/qmc/mc_config.hpp` | Sampling and launch settings |
-| `include/qmc/pricer.hpp` | Common validation, errors, and Phase 2 API |
-| `include/qmc/paths.hpp` | Path contracts, analytics, CPU API, workspace declaration |
-| `include/qmc/detail/path_sample.hpp` | Shared CPU/device path evolution and payoffs |
-| `include/qmc/detail/moments.hpp` | Mergeable Welford statistics |
-| `src/black_scholes.cpp` | European analytical reference |
-| `src/paths.cpp` | Path validation and analytical references |
-| `src/cpu_pricer.cpp` | CPU Philox, chunks, scheduling, and merging |
-| `src/pricer.cu` | Phase 2 European CUDA implementation |
-| `src/path_pricer.cu` | GPU path kernel and reusable workspace |
-| `src/path_demo.cpp` | Product examples and analytical references |
-| `benchmarks/benchmark.cu` | Phase 2 pricing and reduction comparisons |
-| `benchmarks/path_benchmark.cpp` | Serial/multicore and fresh/reused comparisons |
+| `build.sh` | Profiles, build, test, launch, cleanup |
+| `paths.hpp`, `paths.cpp` | Contracts, validation, path-price references |
+| `detail/path_sample.hpp` | CPU/device path pricing and payoff rules |
+| `detail/moments.hpp` | Mergeable Welford statistics |
+| `detail/cpu_normal.hpp` | Shared CPU Random123/Box-Muller implementation |
+| `cpu_pricer.cpp`, `path_pricer.cu` | Phase 3 scheduling and workspaces |
+| `risk.hpp` | Metrics, estimates, batches, analytical Greek APIs |
+| `detail/risk_sample.hpp` | CPU/device Greek observations and RNG replay |
+| `risk.cpp` | Greek references, risk validation, CPU risk scheduling |
+| `risk.cu` | Batched GPU risk kernel and workspace |
+| `risk_benchmark.cpp` | Estimators, bump sweeps, batch/individual timing |
 
-## Build targets
+`qmc_cpu` contains analytics and CPU implementations.
+`qmc` adds CUDA code.
 
-`qmc_cpu` contains analytics, contract validation, and CPU pricing. It has
-no CUDA runtime dependency.
+Exact dependency pins and release labels are listed in README and CMake.
 
-`qmc` adds the CUDA implementations and links to `qmc_cpu`.
+## CPU execution
 
-Random123 is a pinned, header-only dependency of the CPU implementation.
-cuRAND supplies the GPU normal draws. CUB and Thrust are used by the
-Phase 2 benchmark rather than the core pricing algorithms.
+Observations use fixed chunks of 2048.
+Workers claim chunks with a relaxed atomic counter and own local accumulators.
 
-GoogleTest is fetched only when testing is enabled.
+Joining publishes results before an index-ordered final merge.
+Worker count changes scheduling, not RNG mapping or merge order.
+Thread startup and joining are included in timings.
 
-## CPU scheduling and randomness
+Random123 Philox uses the seed as key and observation/draw-block IDs
+as counter. Open-interval uniforms are transformed with Box-Muller.
 
-Observations are partitioned into fixed chunks of 2048. Workers claim
-chunk indices using a relaxed atomic counter.
+Phase 3 and Phase 4 share this implementation, preserving the existing
+CPU stream mapping.
 
-Each chunk has one writer and local statistics. Joining workers makes
-completed statistics available before host merging. Chunks merge in
-index order, independent of which worker processed them.
+## GPU execution
 
-Random123 Philox4x32 uses seed low/high words as its key. Its counter
-contains observation low/high words and draw-block low/high words.
+cuRAND Philox assigns subsequences by global thread ID.
+A thread processes observations in a grid-stride loop.
+Geometry changes can change samples.
 
-Each observation therefore has a disjoint counter range. Four output
-words make two open-interval uniforms. Box-Muller produces two normals,
-caching the second.
+CPU/GPU transforms and mappings differ; compare statistically.
 
-Worker count changes scheduling but not the RNG mapping, chunk
-boundaries, or reduction tree. Price and standard error repeat across
-worker counts in a fixed executable and environment.
+The risk grid has one dimension for observation blocks and one for
+batch items. An optional additional item computes the portfolio observation.
 
-CPU calls create and join workers for each pricing request. A persistent
-thread pool is not implemented.
+Items start from matching RNG streams.
+The portfolio row replays those streams across positions and sums
+weighted observations before computing statistics.
 
-## GPU scheduling and randomness
+This is a batched launch with common shocks, not shared path evolution.
+Contracts still repeat simulation work. A portfolio row adds work.
 
-GPU cuRAND Philox assigns subsequences by global thread ID, retaining
-the Phase 2 mapping.
+Future optimizations can reuse terminal states and tangents for compatible
+European contracts.
 
-Each thread processes observations in a grid-stride loop. Changing
-geometry can change which random draws belong to which observations.
+## Estimator state
 
-CPU and GPU use different mappings and normal transformations. Compare
-their results statistically rather than bit for bit.
+Finite differences copy the complete RNG state before evaluating
+base/up/down. Each copy replays the same shocks, including antithetic
+pairing. No full path matrix is stored.
 
-Both use pseudorandom generators. Counter separation is an explicit
-stream-allocation strategy, not a mathematical proof of independence.
+Pathwise estimators maintain Brownian and tangent sums.
+Likelihood-ratio delta uses the European terminal normal and density score.
 
-## Path state and memory
+Arithmetic-Asian controls differentiate their analytical geometric
+expectation as well as their sampled geometric payoff. Beta remains fixed.
 
-Each path maintains log spot, sums, extrema, and survival weight.
-Antithetic sampling maintains two path states while using one normal
-draw with opposite signs.
+Every estimator emits one scalar observation accumulated with Welford
+statistics. Its SE includes bump covariance and pair correlation.
 
-No full path matrix is stored. State is logically thread-local, although
-register pressure can cause spills to local memory.
+## Portfolio semantics
 
-Each thread accumulates Welford statistics. Shared memory or warp
-shuffles merge them into one statistics record per block. Only these
-block records cross the GPU/host boundary.
+A batch may contain different supported products when aggregation
+is disabled.
 
-This streaming design suits the current payoffs. Longstaff-Schwartz
-will need additional state storage or a deliberate recomputation
-strategy at exercise dates.
+Optional aggregation requires Europeans with identical spot, rate,
+volatility, and maturity. Strikes, call/put type, and quantities can differ.
 
-## GPU workspace ownership
+A portfolio observation is the weighted sum under common shocks.
+Its variance includes covariance. Do not sum marginal standard errors
+or their squares.
 
-A workspace owns:
+Portfolio Greeks describe a common spot or volatility shift to that model.
+This is not a multi-underlying correlation model.
 
-- A device array of block statistics.
-- A host array of block statistics.
-- Start and stop CUDA events.
-- Its construction-device identity and device properties.
+## Workspace ownership and timing
 
-Capacity grows when needed and is retained for subsequent calls.
+Both GPU workspace types own device buffers, host partials, and events.
+They grow when needed, retain capacity, run synchronously on the default
+stream, and are not safe for concurrent use.
 
-Calls are synchronous and use the default stream. A workspace is not
-safe for concurrent calls. Use separate workspaces for separate
-concurrent clients, and call each on its construction device.
+Use each on its construction device.
 
-Destruction releases the resources on their owning device.
+Risk total time includes request preparation, input upload, execution,
+partial transfer, and host merging. It excludes workspace construction
+and destruction.
 
-Persistent RNG states, custom streams, pinned transfers, CUDA Graphs,
-and asynchronous pricing are not implemented.
+Kernel time excludes transfers and host work.
+Kernel and total medians need not come from the same repetition.
 
-## Timing boundaries
+Invalid inputs and non-finite statistics return errors.
+CUDA failures abort through `CUDA_CHECK`.
+Allocation, thread creation, or oracle calls can throw.
 
-Kernel time includes RNG initialization, path evolution, payoff
-calculation, and block reduction.
+Finite inputs do not guarantee stability at extreme magnitudes.
 
-Reusable total time includes per-call setup, transfer, and host merging.
-It excludes workspace construction and destruction. If capacity grows,
-that allocation is included.
+## Validation
 
-The fresh-workspace benchmark explicitly includes construction,
-pricing, and destruction.
+Phase 3 passed on the CUDA 12.6 setup.
 
-CPU total time includes allocation, random draws, simulation, worker
-startup/join, and final merging.
+Phase 4 CPU checks include analytical Greeks, finite-difference analytical
+targets, Asian controls, reproducibility, and portfolios that cancel or
+scale both value and uncertainty.
 
-The benchmark reports medians of repeated timings. The displayed
-kernel-time median and total-time median need not come from the same
-individual repetition.
+GPU checks are supplied for local execution.
 
-## Errors and numerical limits
-
-Invalid inputs return a `PriceResult` error before simulation.
-The workspace constructor itself initializes CUDA.
-
-CUDA failures currently abort through `CUDA_CHECK`. Host allocation or
-thread creation can throw. Using a workspace on a different current
-device throws a logic error.
-
-The new engines return `NumericalFailure` for non-finite statistics.
-Finite inputs alone do not ensure stability at extreme magnitudes.
-
-Floating lookbacks ignore strike economically, but the common
-`OptionSpec` validation still requires a positive strike.
-
-## Validation boundaries
-
-All 28 tests passed on the CUDA 12.6 setup.
-
-CPU/device payoff code is shared, so CPU/GPU agreement alone cannot
-prove payoff correctness.
-
-Independent checks include analytical European, geometric Asian, and
-restricted continuous down-and-out call references.
-
-Known synthetic paths verify lookback conventions. Other tests cover
-control identity, barrier inequalities, initial barrier touches,
-partial blocks, workspace growth, and CPU worker-count invariance.
-
-Statistical gates are regression checks with a nonzero false-alarm
-probability. Passing them does not establish correctness for every
-contract or parameter range.
+Shared payoff code means CPU/GPU agreement is insufficient by itself.
+Statistical gates retain a nonzero false-alarm probability.
 
 ## Build orchestration
 
-The root script wraps CMake without changing system-wide CUDA links.
+The script pins CUDA 12.6 without changing system-wide links.
+CPU/system profiles and debug builds use separate directories.
 
-CUDA 12.6 is the default profile. CPU-only and system-toolkit profiles
-use separate directories. Debug builds use separate directories too.
-
-Build includes configuration. Run, test, and benchmark use existing
-outputs. Clean uses the CMake clean target and preserves configuration.
+Build includes configuration.
+Run, test, benchmark, and risk use existing outputs.
+Clean preserves the CMake cache.

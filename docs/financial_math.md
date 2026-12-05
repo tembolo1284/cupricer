@@ -1,332 +1,204 @@
 # Financial mathematics and contract conventions
 
-## Risk-neutral model
+## Model and estimator
 
-The underlying follows geometric Brownian motion without dividends:
+The underlying follows risk-neutral GBM without dividends:
 
 $$
-dS_t = rS_t\,dt+\sigma S_t\,dW_t.
+dS_t=rS_t\,dt+\sigma S_t\,dW_t.
 $$
 
-The rate and volatility are constant. The exact grid-point transition is
+Exact grid-point transitions are
 
 $$
 S_{t+\Delta t}
 =
-S_t\exp\left(
-(r-\sigma^2/2)\Delta t+\sigma\sqrt{\Delta t}Z
-\right),
-\qquad Z\sim N(0,1).
+S_t\exp((r-\sigma^2/2)\Delta t+\sigma\sqrt{\Delta t}Z).
 $$
 
-There is no Euler discretization error in these grid-point values.
-Monitoring conventions can still define different contracts.
+There is no Euler discretization error in these values.
+A monitoring grid can still define a different contract from continuous
+monitoring.
 
-All implemented products exercise at maturity. Path dependence does
-not imply American exercise.
+Price is the sample mean of discounted observations.
+Standard error is sample standard deviation divided by the square root
+of observation count.
 
-## Monte Carlo price and standard error
+Welford updates and merges avoid cancellation in E[X^2] minus E[X]^2.
 
-For discounted observations X, the price estimate is
+A 95% interval is approximately mean plus/minus 1.96 standard errors
+under a normal approximation. It is not a correctness guarantee or
+a model-error bound.
 
-$$
-\widehat V=\frac{1}{N}\sum_{i=1}^{N}X_i.
-$$
+Antithetic sampling averages discounted payoffs generated from Z and -Z
+at every step. N payoff evaluations give N/2 observations.
 
-The estimated standard error is
+It helps these examples but does not guarantee variance reduction for
+every exotic payoff.
 
-$$
-\widehat{SE}=\frac{s_X}{\sqrt N},
-$$
+## Asian options
 
-where s_X is the sample standard deviation using the N-1 denominator.
+Fixings are at T/n, 2T/n, ..., T.
+S0 is excluded.
 
-Welford updates and merges avoid the cancellation associated with
-subtracting two large raw moments.
-
-An approximate 95% confidence interval is
-
-$$
-\widehat V\pm1.96\,\widehat{SE}.
-$$
-
-This interval describes sampling uncertainty under the normal
-approximation. It does not bound numerical, monitoring, or model error.
-
-A correct estimator can fall outside a 95% interval. Statistical test
-gates are useful regression checks, not proofs of correctness.
-
-## Antithetic variates
-
-For each sequence of normal shocks, simulate a second path with every
-shock negated.
-
-One observation is the average of the two discounted payoffs:
-
-$$
-X_{\mathrm{anti}}
-=
-\frac{X(Z)+X(-Z)}{2}.
-$$
-
-The pair legs are correlated. Standard error must therefore be computed
-from pair averages.
-
-N payoff evaluations give N/2 observations in antithetic mode.
-The implementation requires an even payoff count of at least four.
-
-Antithetic sampling helps the current examples, but does not guarantee
-variance reduction for every possible exotic payoff.
-
-## European options
-
-Calls pay
-
-$$
-(S_T-K)^+,
-$$
-
-and puts pay
-
-$$
-(K-S_T)^+.
-$$
-
-The implementation uses the Black-Scholes analytical price as an
-independent reference.
-
-European pricing needs only the terminal spot. The path engine
-therefore uses one transition for this product, regardless of the
-configured path step count.
-
-## Asian monitoring convention
-
-Fixings occur at
-
-$$
-T/n,\;2T/n,\;\ldots,\;T.
-$$
-
-Today's spot S0 is excluded.
-
-The arithmetic and geometric averages are
-
-$$
-A=\frac1n\sum_{i=1}^{n}S_{iT/n},
-\qquad
-G=\exp\left(\frac1n\sum_{i=1}^{n}\log S_{iT/n}\right).
-$$
-
+Arithmetic average A and geometric average G use these n observations.
 Calls pay max(A-K,0) or max(G-K,0).
-Puts reverse the difference.
-All payments occur at T.
+Puts reverse the difference. Payment occurs at T.
 
-Changing n changes the discrete fixing schedule and therefore the
-contract.
-
-## Geometric Asian analytical reference
-
-The logarithm of G is normal, with mean
+The logarithm of G is normal, with
 
 $$
-m=\log S_0+(r-\sigma^2/2)T\frac{n+1}{2n}
+m=\log S_0+(r-\sigma^2/2)T\frac{n+1}{2n},
 $$
-
-and variance
 
 $$
 v=\sigma^2T\frac{(n+1)(2n+1)}{6n^2}.
 $$
 
-Define
-
-$$
-F=\exp(m+v/2),
-\qquad
-d_2=\frac{m-\log K}{\sqrt v},
-\qquad
-d_1=d_2+\sqrt v.
-$$
-
-The call price is
-
-$$
-e^{-rT}\left[F\Phi(d_1)-K\Phi(d_2)\right].
-$$
-
-The put price is
-
-$$
-e^{-rT}\left[K\Phi(-d_2)-F\Phi(-d_1)\right].
-$$
-
-Here Phi is the standard normal cumulative distribution function.
-
-One fixing reduces to the European option. This supplies both an
-analytical reference and a useful consistency test.
-
-## Arithmetic Asian control variate
-
-Let X be the discounted arithmetic payoff and Y the discounted
-geometric payoff generated from the same path.
-
-Use
-
-$$
-X_{\mathrm{cv}}
-=
-X-\beta(Y-E[Y]).
-$$
-
-The geometric expectation E[Y] is available analytically.
-For a coefficient fixed before pricing, the correction preserves
-the expectation.
-
-The implementation defaults to beta=1. It does not estimate beta from
-the pricing paths.
-
-Standard error is calculated from the corrected observations,
-including antithetic pairing when enabled.
-
-A separate pilot sample could estimate a better coefficient later.
-Corrected individual observations need not be nonnegative.
-
-## Discrete knock-out barriers
-
-The implementation supports single up-and-out and down-and-out
-barriers, with no rebate.
-
-The barrier is observed at S0 and every grid point through T.
-Touching counts as a breach.
-
-A surviving path pays the corresponding vanilla terminal payoff.
-A breached path pays zero.
-
-Discrete monitoring ignores between-date crossings by definition.
-It should not be described as continuous monitoring merely because
-the grid is fine.
-
-## Continuous barriers through Brownian bridges
-
-Under constant-volatility GBM, conditional log-price crossings can be
-integrated out.
-
-Suppose both interval endpoints are on the safe side of the barrier.
-Let a and b be their positive log distances from the barrier.
-
-For an upper barrier:
-
-$$
-a=\log B-\log S_t,
-\qquad
-b=\log B-\log S_{t+\Delta t}.
-$$
-
-For a lower barrier, reverse these differences.
-
-Conditional interval survival is
-
-$$
-p=
-1-\exp\left(
--\frac{2ab}{\sigma^2\Delta t}
-\right).
-$$
-
-Multiply the terminal vanilla payoff by the product of these interval
-survival probabilities. Any endpoint breach gives zero survival.
-
-The code evaluates survival using `-expm1(...)` to retain accuracy
-when the result is close to zero.
-
-This integrates crossing uncertainty rather than simulating an
-additional Bernoulli event.
-
-Under the stated GBM assumptions, it targets the continuous barrier
-contract at any grid density. It is not a general correction for
-stochastic volatility, jumps, moving barriers, or rebates.
-
-For the same simulated endpoints, the continuous survival weight is no
-greater than the discrete survival indicator. This gives a useful
-pathwise pricing inequality for nonnegative knock-out payoffs.
-
-## Continuous down-and-out call reference
-
-An analytical reference is provided for the restricted case
-
-$$
-0<B\le K,
-\qquad
-B<S_0.
-$$
-
 Let
 
 $$
-\mu=\frac{r-\sigma^2/2}{\sigma^2}.
+F=\exp(m+v/2),\qquad
+d_2=(m-\log K)/\sqrt v,\qquad
+d_1=d_2+\sqrt v.
 $$
 
-Then
+The geometric call price is
+
+$$
+e^{-rT}[F\Phi(d_1)-K\Phi(d_2)].
+$$
+
+The put uses
+
+$$
+e^{-rT}[K\Phi(-d_2)-F\Phi(-d_1)].
+$$
+
+One fixing reduces to the European formula.
+
+## Arithmetic Asian control
+
+For discounted arithmetic and geometric payoffs X and Y from the same
+path, use
+
+$$
+X_{cv}=X-\beta(Y-E[Y]).
+$$
+
+The coefficient is fixed before pricing, default beta=1.
+It is not fitted on the pricing paths.
+
+Since E[Y] is analytical, the correction preserves expectation.
+SE is measured from corrected observations, after antithetic pairing
+when enabled.
+
+A separate pilot fit could improve beta later.
+Corrected individual observations need not be nonnegative.
+
+## Knock-out barriers
+
+Single up-and-out and down-and-out barriers have no rebate.
+They are observed at S0 and every subsequent grid point.
+Touching counts as a breach.
+
+Discrete monitoring ignores between-date crossings by definition.
+
+For continuous monitoring under constant-volatility GBM, use log-price
+Brownian-bridge survival.
+
+If both endpoints are safe, let a and b be their positive log distances
+from the barrier. Interval survival is
+
+$$
+p=1-\exp\left(-\frac{2ab}{\sigma^2\Delta t}\right).
+$$
+
+Multiply the vanilla terminal payoff by the product of interval survival
+probabilities. An endpoint breach gives zero survival.
+
+The code uses `-expm1(...)` for accuracy near zero.
+It integrates crossing uncertainty rather than sampling an extra
+Bernoulli event.
+
+Under this model it targets the continuous barrier at any grid density.
+It is not a general correction for stochastic volatility or jumps.
+
+## Continuous down-and-out call reference
+
+The restricted analytical reference requires 0 < B <= K and B < S0.
+
+With
+
+$$
+\mu=(r-\sigma^2/2)/\sigma^2,
+$$
+
+the price is
 
 $$
 C_{DO}
 =
 C_{BS}(S_0,K)
 -
-(B/S_0)^{2\mu}C_{BS}(B^2/S_0,K),
+(B/S_0)^{2\mu}C_{BS}(B^2/S_0,K).
 $$
 
-where the Black-Scholes calls share the same rate, volatility, and
-maturity.
+Other barrier cases use CPU/device comparisons and payoff invariants,
+not this restricted formula.
 
-An initial barrier breach gives zero value.
-
-This formula is not used as an oracle for every barrier configuration.
-Other cases rely on CPU/GPU comparisons and payoff invariants.
+For the same endpoints and nonnegative vanilla payoff, discrete
+knock-out value is at least continuous knock-out value.
 
 ## Discrete lookbacks
 
 Extrema include S0 and every grid point through T.
-
-Let M and m be the observed maximum and minimum.
+These have European exercise and path-dependent payoffs.
 
 | Product | Call payoff | Put payoff |
 | --- | --- | --- |
 | Fixed strike | max(M-K,0) | max(K-m,0) |
 | Floating strike | S_T-m | M-S_T |
 
-Floating lookbacks ignore strike economically, although the common
-`OptionSpec` validation still requires a positive strike.
+M and m are the observed maximum and minimum.
+
+Floating lookbacks ignore strike economically, although shared
+OptionSpec validation still requires a positive strike.
 
 Continuous lookbacks are not implemented.
 
-Adding monitoring dates changes these discrete contracts. Do not
-interpret that change as Monte Carlo sampling error.
+Discrete monitoring observes a maximum no greater than the continuous
+maximum and a minimum no smaller than the continuous minimum.
+Thus all four implemented discrete lookback payoffs underestimate their
+continuous counterparts path by path.
 
-Known synthetic paths test the extrema and payoff conventions
-independently of the random generator.
+This monitoring bias is separate from Monte Carlo sampling error.
+Refining the grid changes the discrete contract.
 
-## Philox and normal shocks
+## Philox and validation
 
-Philox is a counter-based pseudorandom generator. A counter and key
-determine an output block.
+Philox is a counter-based pseudorandom generator.
+A counter and key determine an output block.
 
-CPU observations receive disjoint counter ranges through Random123.
-The seed determines the key, while observation and draw-block indices
-determine the counter.
+CPU observations use disjoint counter ranges through Random123.
+GPU threads use cuRAND subsequences.
 
-The CPU implementation converts output bits to open-interval uniforms,
-then uses Box-Muller to obtain normal shocks.
+Box-Muller or cuRAND transforms uniform bits into normal shocks.
+A seed gives reproducibility, not accuracy.
 
-GPU threads use cuRAND Philox subsequences and cuRAND's normal
-transformation.
+Use analytical references, independent-seed experiments, known payoff
+paths, and convergence checks together.
 
-CPU and GPU samples are not identical. Their estimates should agree
-statistically rather than bit for bit.
+The Phase 2 benchmark retains a serial `std::mt19937_64` baseline.
+The path/risk CPU engines use Random123 Philox.
 
-A fixed seed provides reproducibility, not accuracy. Use analytical
-references, independent-seed experiments, known payoff paths, and
-convergence checks together.
+## Greeks
+
+See [Greeks](greeks.md) for analytical delta/gamma/vega, stencil bias,
+pathwise derivatives, likelihood ratios, and portfolio covariance.
+
+Greek SEs are computed from observation-level derivatives or differences,
+not independently estimated price errors.
 
 ## References
 

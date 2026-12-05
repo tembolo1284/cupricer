@@ -1,162 +1,104 @@
 # CUDA and Monte Carlo tutorial
 
-## Start with an independent observation
+## Work units
 
-For ordinary Monte Carlo, one observation is one discounted payoff.
+A plain observation is one discounted payoff.
+An antithetic observation is the average of two payoffs with opposite shocks.
 
-With antithetic sampling, one observation is the average of two
-discounted payoffs generated using Z and -Z. Those legs are correlated
-on purpose. Count pair averages, not legs, when estimating uncertainty.
+In Phase 4, an observation can be a finite-difference stencil, tangent,
+likelihood-ratio contribution, or weighted portfolio sum.
 
-This distinction connects the financial estimator to the parallel
-implementation. The work unit must preserve the statistical meaning of
-an observation.
+Reduce these observations rather than independently estimated components.
 
-## Why Monte Carlo suits a GPU
+GPU threads process observations in grid-stride loops.
+Paths are independent work units; time steps within a path remain sequential.
 
-Different simulated paths can usually evolve independently. Thousands
-of GPU threads can therefore perform similar calculations concurrently.
+Finite differences replay the same RNG state for bumped parameters
+instead of storing a path matrix.
 
-Time steps within one path remain sequential because the next state
-depends on the previous state. Adding more steps increases work per
-path; it does not make those steps independent.
+## Kernel flow
 
-A thread does not need to own exactly one path. In a grid-stride loop,
-each thread processes several observations, accumulating local results.
+1. Validate and prepare contracts and analytical control expectations.
+2. Upload batch inputs into reusable buffers.
+3. Initialize per-thread Philox state and simulate observations.
+4. Accumulate Welford statistics locally.
+5. Merge through shared memory or warp shuffles into block partials.
+6. Transfer partials and merge on the host.
 
-This separates the number of launched threads from the number of
-simulated paths.
+A risk batch uses grid.y for contracts and an optional portfolio row.
 
-## Follow one pricing call
+It reduces launch overhead but still evolves each contract's paths
+separately. Common streams align scenarios; they do not eliminate
+duplicate computation.
 
-1. Validate the contract and sampling settings.
-2. Select a grid using occupancy or explicit geometry.
-3. Initialize one cuRAND Philox state per GPU thread.
-4. Evolve paths and calculate discounted observations.
-5. Accumulate thread-local Welford statistics.
-6. Merge thread statistics into block statistics.
-7. Copy block statistics to the host.
-8. Merge blocks in a fixed order to obtain price and standard error.
+A future terminal-state/tangent buffer could trade memory traffic for
+less repeated European simulation. Measure before choosing that tradeoff.
 
-A reusable workspace retains the buffers and timing events between
-calls. It does not retain RNG states, so each call still initializes
-the generator states.
+## Resource use
 
-## Registers, shared memory, and reductions
+Thread-local state ideally stays in registers.
+High pressure causes local-memory spills.
 
-Thread-local path state is ideally held in registers. Registers are
-fast, but each SM has a finite register budget.
+Shared reductions store one result per thread.
+Warp reductions first use shuffles and store one result per warp before
+the final merge.
 
-Shared memory is visible to threads in a block. The traditional
-reduction stores one statistics record per thread and repeatedly merges
-pairs, synchronizing between stages.
+Neither automatically wins an entire pricing workload.
 
-The warp version first merges within each warp using shuffle
-instructions. It stores one result per warp in shared memory, then
-uses the first warp to finish the block reduction.
+Occupancy is a resource measure, not a speed target.
+More resident warps can hide latency, while tight register budgets
+can add spills.
 
-Warp shuffles avoid some shared-memory traffic and synchronization.
-They do not guarantee a faster pricing kernel. RNG setup, exponentials,
-statistical updates, and spills may dominate.
+Price kernels support up to 1024 threads.
+The risk kernel supports up to 256 because RNG replay and derivatives
+increase state.
 
-The Phase 2 measurements showed that shared-memory reduction can remain
-competitive.
+Launch bounds constrain compilation; they do not force every launch
+to use the maximum size.
 
-## Occupancy and launch bounds
+There is no large global path matrix in the current engine.
+Coalescing becomes more significant if exercise-date states or shared
+terminal buffers are introduced.
 
-Occupancy describes how many warps can reside on an SM relative to its
-capacity. It is a resource measure, not a direct measure of useful work.
+## CPU baseline
 
-More resident warps can help hide latency. Reducing register usage too
-aggressively can introduce spills and make a kernel slower.
+Workers own fixed chunks and local statistics.
+One atomic counter distributes chunks.
 
-`__launch_bounds__(1024)` tells the compiler the largest supported
-block size. It does not force every launch to use 1024 threads.
+Observation-indexed Philox and an index-ordered merge preserve results
+across worker counts.
 
-The compiler can adjust register allocation to accommodate that bound.
-This fixed the earlier large-block resource failure, but it remains
-a performance tradeoff.
+Thread creation and joining are timed.
+Small jobs can lose to overhead.
+A persistent pool is an optimization to investigate later.
 
-Start around 128 or 256 threads, measure, and inspect Nsight before
-tuning further.
+## Accuracy and performance
 
-## Why paths are not stored in a large matrix
+Common random numbers reduce noise in bumped differences.
+They do not remove finite-difference bias.
 
-The current products need running state rather than the complete path:
+Gamma and discontinuous barrier payoffs need particular care when
+choosing bumps. A smaller SE does not establish that bias is small.
 
-- Asians need running sums or log sums.
-- Barriers need current state and survival information.
-- Lookbacks need running extrema.
+Controls can reduce variance more than a low-level kernel optimization.
 
-Keeping this state within the thread avoids writing every simulated
-spot to global memory.
+Compare time at similar useful accuracy.
+`total_ms * se^2` is a local proxy when variance scales as 1/N.
+It excludes bias and model error.
 
-Consequently, there is little path-array coalescing to optimize yet.
-If Longstaff-Schwartz later stores exercise-date states, memory layout
-and coalescing become central.
+Use serial and multicore baselines, matched products/schedules/estimators,
+and both kernel and full-call timings.
 
-## CPU parallelism
+Compare `gpu-batch-marginals` with `gpu-individual` for equal marginal
+workloads. The portfolio row adds work and provides covariance-aware
+uncertainty.
 
-The CPU implementation divides observations into fixed chunks.
-`std::jthread` workers claim and process chunks.
+Use Nsight for diagnosis and ordinary runs for timing.
 
-Each chunk owns its statistics, so the payoff loop needs no accumulator
-lock. A single atomic counter distributes work.
+A roofline needs measured operation and traffic counts plus appropriate
+device limits, not elapsed time alone.
 
-Randomness is indexed by observation rather than worker. Fixed chunk
-boundaries and a fixed final merge order preserve results when the
-worker count changes.
+Record build flags, GPU, driver, toolkit, and configuration with results.
 
-Thread startup and joining are included in timings. For small requests,
-their overhead can outweigh the benefit of extra workers.
-
-A persistent pool is a possible later optimization, guided by
-measurement.
-
-## Randomness and reproducibility
-
-Philox produces pseudorandom output from a counter and key. This makes
-parallel stream allocation explicit.
-
-On CPU, the counter identifies the observation and draw block.
-On GPU, cuRAND subsequences are assigned by thread ID.
-
-A fixed seed makes experiments repeatable under a defined execution
-configuration. It does not make a result accurate or prove that the
-pricing formula is correct.
-
-Changing GPU geometry can change samples. CPU and GPU results should
-agree within statistical uncertainty, not necessarily in their bits.
-
-## Accuracy is part of performance
-
-Four times as many independent observations usually halve standard
-error, requiring about four times the sampling work.
-
-Variance reduction can improve accuracy without that proportional cost.
-A control variate can be more valuable than a faster reduction.
-
-The benchmark's `total_ms * se^2` is a local efficiency proxy when
-variance scales as 1/N. Lower is better under that approximation.
-
-It does not account for bias, model error, or a changed contract.
-Compare like products, schedules, estimators, and precision choices.
-
-## Measure the whole call
-
-Kernel time measures GPU execution inside CUDA events.
-Full pricing time also includes host setup, transfers, and merging.
-
-Reusing buffers removes repeated allocations and event creation, but
-other overhead remains. A faster kernel may barely change total time
-when setup dominates.
-
-Compare against both serial and multicore CPU implementations.
-Do not describe a serial CPU comparison as an optimized multicore
-comparison.
-
-Use Nsight to investigate bottlenecks, then ordinary benchmark runs to
-report timings. Profiling changes execution costs.
-
-See [Quick start](quick_start.md) for commands and
-[Financial mathematics](financial_math.md) for the estimators and payoffs.
+See [Greeks](greeks.md) for formulas and
+[Quick start](quick_start.md) for commands.
