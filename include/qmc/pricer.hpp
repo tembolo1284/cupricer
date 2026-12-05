@@ -20,6 +20,10 @@ enum class Error {
     InvalidOptionType,
     InvalidAntitheticCount,
     InvalidMode,
+    InvalidPathSpec,
+    UnsupportedPrecision,
+    InvalidWorkerCount,
+    NumericalFailure,
 };
 
 [[nodiscard]] constexpr std::string_view error_message(Error e) noexcept {
@@ -44,6 +48,14 @@ enum class Error {
             return "antithetic mode needs an even path count >= 4";
         case Error::InvalidMode:
             return "invalid precision or reduction mode";
+        case Error::InvalidPathSpec:
+            return "invalid product, monitoring convention, steps, barrier, or control";
+        case Error::UnsupportedPrecision:
+            return "the path and CPU engines currently require double precision";
+        case Error::InvalidWorkerCount:
+            return "CPU workers must be in [0, 1024]";
+        case Error::NumericalFailure:
+            return "non-finite pricing statistics";
     }
 
     return "unknown error";
@@ -56,7 +68,11 @@ struct PriceResult {
 };
 
 // Validation itself does not require a GPU.
-inline bool validate(const OptionSpec& opt, const MCConfig& cfg, Error& error) {
+inline bool validate(
+    const OptionSpec& opt,
+    const MCConfig& cfg,
+    Error& error
+) {
     auto reject = [&](Error e) {
         error = e;
         return false;

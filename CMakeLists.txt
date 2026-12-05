@@ -1,26 +1,26 @@
 cmake_minimum_required(VERSION 3.24)
 
-# Set the default before project() initializes CUDA architecture detection.
-# Override with -DCMAKE_CUDA_ARCHITECTURES=89, for example.
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES native)
-endif()
+project(cuda_mc_pricer VERSION 0.3.0 LANGUAGES CXX)
 
-project(cuda_mc_pricer VERSION 0.2.0 LANGUAGES CXX CUDA)
+option(QMC_ENABLE_CUDA "Build CUDA pricing and benchmarks" ON)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-find_package(CUDAToolkit REQUIRED)
-
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(CMAKE_CUDA_STANDARD 20)
-set(CMAKE_CUDA_STANDARD_REQUIRED ON)
-set(CMAKE_CUDA_EXTENSIONS OFF)
+find_package(Threads REQUIRED)
+include(FetchContent)
+
+FetchContent_Declare(random123
+  GIT_REPOSITORY https://github.com/DEShawResearch/random123.git
+  GIT_TAG 726a093cd9a73f3ec3c8d7a70ff10ed8efec8d13
+)
+
+FetchContent_MakeAvailable(random123)
 
 add_library(qmc_flags INTERFACE)
 
@@ -29,49 +29,102 @@ target_compile_options(qmc_flags INTERFACE
   $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr;-Xcompiler=-Wall,-Wextra>
 )
 
-add_library(qmc STATIC
+add_library(qmc_cpu STATIC
   src/black_scholes.cpp
-  src/pricer.cu
+  src/paths.cpp
+  src/cpu_pricer.cpp
 )
 
-target_include_directories(qmc
+target_include_directories(qmc_cpu
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-target_link_libraries(qmc
-  PUBLIC CUDA::cudart CUDA::curand
+target_include_directories(qmc_cpu SYSTEM
+  PRIVATE ${random123_SOURCE_DIR}/include
+)
+
+target_link_libraries(qmc_cpu
+  PUBLIC Threads::Threads
   PRIVATE qmc_flags
 )
 
-add_executable(mc_pricer src/main.cpp)
-target_link_libraries(mc_pricer PRIVATE qmc qmc_flags)
+add_executable(path_benchmark benchmarks/path_benchmark.cpp)
+target_link_libraries(path_benchmark PRIVATE qmc_cpu qmc_flags)
 
-add_executable(mc_benchmark benchmarks/benchmark.cu)
-target_link_libraries(mc_benchmark PRIVATE qmc qmc_flags)
+if(QMC_ENABLE_CUDA)
+  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES native)
+  endif()
+
+  enable_language(CUDA)
+  find_package(CUDAToolkit REQUIRED)
+
+  set(CMAKE_CUDA_STANDARD 20)
+  set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+  set(CMAKE_CUDA_EXTENSIONS OFF)
+
+  add_library(qmc STATIC
+    src/pricer.cu
+    src/path_pricer.cu
+  )
+
+  target_link_libraries(qmc
+    PUBLIC qmc_cpu CUDA::cudart CUDA::curand
+    PRIVATE qmc_flags
+  )
+
+  add_executable(mc_pricer src/main.cpp)
+  target_link_libraries(mc_pricer PRIVATE qmc qmc_flags)
+
+  add_executable(mc_benchmark benchmarks/benchmark.cu)
+  target_link_libraries(mc_benchmark PRIVATE qmc qmc_flags)
+
+  target_link_libraries(path_benchmark PRIVATE qmc)
+  target_compile_definitions(path_benchmark PRIVATE QMC_WITH_CUDA=1)
+
+  add_executable(path_demo src/path_demo.cpp)
+  target_link_libraries(path_demo PRIVATE qmc qmc_flags)
+endif()
 
 include(CTest)
 
 if(BUILD_TESTING)
-  include(FetchContent)
-
   FetchContent_Declare(googletest
     GIT_REPOSITORY https://github.com/google/googletest.git
-    GIT_TAG v1.17.0
-    GIT_SHALLOW TRUE
+    GIT_TAG 52eb8108c5bdec04579160ae17225d66034bd723
   )
 
   set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(googletest)
 
-  add_executable(test_european
-    tests/test_european.cpp
-    tests/test_phase2.cpp
-  )
-
-  target_link_libraries(test_european
-    PRIVATE qmc qmc_flags GTest::gtest_main
-  )
-
   include(GoogleTest)
-  gtest_discover_tests(test_european)
+
+  add_executable(test_paths_cpu tests/test_paths_cpu.cpp)
+
+  target_link_libraries(test_paths_cpu
+    PRIVATE qmc_cpu qmc_flags GTest::gtest_main
+  )
+
+  gtest_discover_tests(test_paths_cpu)
+
+  if(QMC_ENABLE_CUDA)
+    add_executable(test_european
+      tests/test_european.cpp
+      tests/test_phase2.cpp
+    )
+
+    target_link_libraries(test_european
+      PRIVATE qmc qmc_flags GTest::gtest_main
+    )
+
+    gtest_discover_tests(test_european)
+
+    add_executable(test_paths_gpu tests/test_paths_gpu.cpp)
+
+    target_link_libraries(test_paths_gpu
+      PRIVATE qmc qmc_flags GTest::gtest_main
+    )
+
+    gtest_discover_tests(test_paths_gpu)
+  endif()
 endif()
