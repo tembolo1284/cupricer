@@ -17,26 +17,21 @@ S_t\exp((r-\sigma^2/2)\Delta t+\sigma\sqrt{\Delta t}Z).
 $$
 
 There is no Euler discretization error in these values.
-
 A monitoring grid can still define a different contract from continuous
 monitoring.
 
 Price is the sample mean of discounted observations.
-
 Standard error is sample standard deviation divided by the square root
 of observation count.
 
 Welford updates and merges avoid cancellation in E[X^2] minus E[X]^2.
 
 A 95% interval is approximately mean plus/minus 1.96 standard errors
-under a normal approximation.
-
-It is not a correctness guarantee or a model-error bound.
+under a normal approximation. It is not a correctness guarantee or
+a model-error bound.
 
 Antithetic sampling averages discounted payoffs generated from Z and -Z
-at every step.
-
-N payoff evaluations give N/2 observations.
+at every step. N payoff evaluations give N/2 observations.
 
 It helps these examples but does not guarantee variance reduction for
 every exotic payoff.
@@ -47,10 +42,8 @@ Fixings are at T/n, 2T/n, ..., T.
 S0 is excluded.
 
 Arithmetic average A and geometric average G use these n observations.
-
 Calls pay max(A-K,0) or max(G-K,0).
-Puts reverse the difference.
-Payment occurs at T.
+Puts reverse the difference. Payment occurs at T.
 
 The logarithm of G is normal, with
 
@@ -97,7 +90,6 @@ The coefficient is fixed before pricing, default beta=1.
 It is not fitted on the pricing paths.
 
 Since E[Y] is analytical, the correction preserves expectation.
-
 SE is measured from corrected observations, after antithetic pairing
 when enabled.
 
@@ -107,7 +99,6 @@ Corrected individual observations need not be nonnegative.
 ## Knock-out barriers
 
 Single up-and-out and down-and-out barriers have no rebate.
-
 They are observed at S0 and every subsequent grid point.
 Touching counts as a breach.
 
@@ -117,26 +108,20 @@ For continuous monitoring under constant-volatility GBM, use log-price
 Brownian-bridge survival.
 
 If both endpoints are safe, let a and b be their positive log distances
-from the barrier.
-
-Interval survival is
+from the barrier. Interval survival is
 
 $$
 p=1-\exp\left(-\frac{2ab}{\sigma^2\Delta t}\right).
 $$
 
 Multiply the vanilla terminal payoff by the product of interval survival
-probabilities.
-
-An endpoint breach gives zero survival.
+probabilities. An endpoint breach gives zero survival.
 
 The code uses `-expm1(...)` for accuracy near zero.
-
 It integrates crossing uncertainty rather than sampling an extra
 Bernoulli event.
 
 Under this model it targets the continuous barrier at any grid density.
-
 It is not a general correction for stochastic volatility or jumps.
 
 ## Continuous down-and-out call reference
@@ -168,7 +153,6 @@ knock-out value is at least continuous knock-out value.
 ## Discrete lookbacks
 
 Extrema include S0 and every grid point through T.
-
 These have European exercise and path-dependent payoffs.
 
 | Product | Call payoff | Put payoff |
@@ -185,7 +169,6 @@ Continuous lookbacks are not implemented.
 
 Discrete monitoring observes a maximum no greater than the continuous
 maximum and a minimum no smaller than the continuous minimum.
-
 Thus all four implemented discrete lookback payoffs underestimate their
 continuous counterparts path by path.
 
@@ -198,10 +181,10 @@ Philox is a counter-based pseudorandom generator.
 A counter and key determine an output block.
 
 CPU observations use disjoint counter ranges through Random123.
-GPU threads use cuRAND subsequences.
+GPU threads use cuRAND subsequences. The Phase 5 policy engine assigns them
+by observation index; earlier CUDA engines assign them by thread.
 
 Box-Muller or cuRAND transforms uniform bits into normal shocks.
-
 A seed gives reproducibility, not accuracy.
 
 Use analytical references, independent-seed experiments, known payoff
@@ -217,6 +200,24 @@ pathwise derivatives, likelihood ratios, and portfolio covariance.
 
 Greek SEs are computed from observation-level derivatives or differences,
 not independently estimated price errors.
+
+## Early exercise
+
+A Bermudan option permits exercise at specified dates. An American option permits
+continuous exercise. The CRR reference supports European, Bermudan and American
+exercise on a tree; Monte Carlo values a fitted Bermudan stopping policy.
+
+Longstaff-Schwartz fits continuation values backward on training paths and then
+values the frozen policy on fresh paths. Its reported SE is conditional on that
+policy. Policy error, training variability and American exercise-grid error are
+separate from this SE.
+
+The basis uses centered/scaled S/K and polynomial Householder QR. Negative fitted
+continuation is floored at zero when making exercise decisions. Only positive
+intrinsic value can trigger early exercise.
+
+Full conventions, equations, limitations and references are in
+[Early exercise](early_exercise.md).
 
 ## References
 

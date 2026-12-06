@@ -3,7 +3,6 @@
 ## Work units
 
 A plain observation is one discounted payoff.
-
 An antithetic observation is the average of two payoffs with opposite shocks.
 
 In Phase 4, an observation can be a finite-difference stencil, tangent,
@@ -15,11 +14,8 @@ GPU threads process observations in grid-stride loops.
 Paths are independent work units; time steps within a path remain sequential.
 
 Generic finite differences replay the same RNG state for bumped parameters.
-
-Optimized Europeans construct bumped scenarios directly from the same
-normal shock.
-
-Neither approach stores a path matrix.
+Optimized Europeans construct bumped scenarios directly from the same normal
+shock. Neither approach stores a path matrix.
 
 ## Kernel flow
 
@@ -31,18 +27,14 @@ Neither approach stores a path matrix.
 6. Transfer partials and merge on the host.
 
 A risk batch uses grid.y for contracts and an optional portfolio row.
+For compatible Europeans, metric-specialized kernels prepare each observation's
+terminal and bumped values once for the portfolio. The strike/quantity loop then
+uses those values without repeating simulation. This removes expensive RNG replay
+from the hot portfolio loop.
 
-For compatible Europeans, metric-specialized kernels prepare each
-observation's terminal and bumped values once for the portfolio.
-
-The strike/quantity loop then uses those values without repeating
-simulation. This removes expensive RNG replay from the portfolio loop.
-
-Marginal rows still perform their own simulation.
-Mixed models and products use the generic path.
-
-A future terminal-state/tangent buffer could share work across marginal
-rows too, at the cost of additional global-memory traffic.
+Marginal rows still perform their own simulation. Mixed models and products use
+the retained generic path. A future terminal-state/tangent buffer could share work
+across marginal rows too, at the cost of additional global-memory traffic.
 
 ## Resource use
 
@@ -56,19 +48,19 @@ the final merge.
 Neither automatically wins an entire pricing workload.
 
 Occupancy is a resource measure, not a speed target.
-
 More resident warps can hide latency, while tight register budgets
 can add spills.
 
 Price kernels support up to 1024 threads.
-Risk kernels support up to 256 because RNG replay and derivatives
+The risk kernel supports up to 256 because RNG replay and derivatives
 increase state.
 
 Launch bounds constrain compilation; they do not force every launch
 to use the maximum size.
 
-There is no large global path matrix in the current engine.
-
+The European/path/risk valuation engines do not store a full path matrix.
+Phase 5 CPU training does store exercise-date states; forward policy valuation
+does not.
 Coalescing becomes more significant if exercise-date states or shared
 terminal buffers are introduced.
 
@@ -82,7 +74,6 @@ across worker counts.
 
 Thread creation and joining are timed.
 Small jobs can lose to overhead.
-
 A persistent pool is an optimization to investigate later.
 
 ## Accuracy and performance
@@ -91,26 +82,20 @@ Common random numbers reduce noise in bumped differences.
 They do not remove finite-difference bias.
 
 Gamma and discontinuous barrier payoffs need particular care when
-choosing bumps.
-
-A smaller SE does not establish that bias is small.
+choosing bumps. A smaller SE does not establish that bias is small.
 
 Controls can reduce variance more than a low-level kernel optimization.
 
 Compare time at similar useful accuracy.
-
 `total_ms * se^2` is a local proxy when variance scales as 1/N.
 It excludes bias and model error.
 
 Use serial and multicore baselines, matched products/schedules/estimators,
 and both kernel and full-call timings.
 
-Compare `gpu-reference` with `gpu-batch` for the same aggregate workload.
-
 Compare `gpu-batch-marginals` with `gpu-individual` for equal marginal
-workloads.
-
-The portfolio row adds work and provides covariance-aware uncertainty.
+workloads. The portfolio row adds work and provides covariance-aware
+uncertainty.
 
 Use Nsight for diagnosis and ordinary runs for timing.
 
@@ -121,3 +106,36 @@ Record build flags, GPU, driver, toolkit, and configuration with results.
 
 See [Greeks](greeks.md) for formulas and
 [Quick start](quick_start.md) for commands.
+
+## Why early exercise needs a training stage
+
+A European payoff depends on a realized path. An early-exercise decision also
+needs an estimate of the value of waiting, conditional on today's state.
+Longstaff-Schwartz learns that continuation function by working backward across
+training paths. The current implementation uses in-the-money observations and
+a scaled polynomial fit with Householder QR, avoiding normal equations.
+
+Once fitted, the policy can be evaluated on independent paths in a forward pass.
+That pass fits the GPU well: one thread evolves a path or antithetic pair,
+compares immediate payoff with estimated continuation at each exercise date,
+and emits exactly one discounted observation. Different paths can stop at
+different dates, causing branch divergence. Correct stopping semantics come
+before tuning that divergence.
+
+Training has cross-path regressions and backward dependencies. This phase keeps
+it on the CPU. GPU valuation includes both path generation and policy decisions.
+Any later GPU training implementation must preserve regression quality, exercise
+dates, and independent valuation before its speed is meaningful.
+
+The new CUDA policy engine uses observation-indexed cuRAND subsequences. Changing
+grid size therefore changes work assignment without changing its random samples.
+Earlier CUDA engines retain their existing per-thread mapping. CPU and CUDA
+normal transforms still differ, so their prices need statistical comparison.
+
+Exact GBM transitions let vanilla training jump directly between exercise dates.
+This saves memory and simulation work without changing the specified exercise
+contract. A future path-dependent early-exercise product would need additional
+state and a new continuation basis.
+
+See [Early exercise](early_exercise.md) for the stopping equations, tree reference,
+policy uncertainty and American exercise-grid limits.

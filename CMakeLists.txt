@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(cuda_mc_pricer VERSION 0.4.1 LANGUAGES CXX)
+project(cuda_mc_pricer VERSION 0.5.0 LANGUAGES CXX)
 
 option(QMC_ENABLE_CUDA "Build CUDA pricing and benchmarks" ON)
 
@@ -35,6 +35,8 @@ add_library(qmc_cpu STATIC
   src/paths.cpp
   src/cpu_pricer.cpp
   src/risk.cpp
+  src/tree.cpp
+  src/bermudan.cpp
 )
 
 target_include_directories(qmc_cpu
@@ -49,6 +51,9 @@ target_link_libraries(qmc_cpu
   PUBLIC Threads::Threads
   PRIVATE qmc_flags
 )
+
+add_executable(bermudan_demo src/bermudan_demo.cpp)
+target_link_libraries(bermudan_demo PRIVATE qmc_cpu qmc_flags)
 
 add_executable(risk_benchmark benchmarks/risk_benchmark.cpp)
 target_link_libraries(risk_benchmark PRIVATE qmc_cpu qmc_flags)
@@ -72,28 +77,21 @@ if(QMC_ENABLE_CUDA)
     src/pricer.cu
     src/path_pricer.cu
     src/risk.cu
+    src/bermudan.cu
   )
 
-  target_compile_options(qmc PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>
-  )
-
-  option(
-    QMC_CUDA_RESOURCE_REPORT
-    "Print CUDA kernel resource usage"
-    OFF
-  )
-
+  target_compile_options(qmc PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)
+  option(QMC_CUDA_RESOURCE_REPORT "Print CUDA kernel resource usage" OFF)
   if(QMC_CUDA_RESOURCE_REPORT)
-    target_compile_options(qmc PRIVATE
-      $<$<COMPILE_LANGUAGE:CUDA>:--resource-usage>
-    )
+    target_compile_options(qmc PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--resource-usage>)
   endif()
-
   target_link_libraries(qmc
     PUBLIC qmc_cpu CUDA::cudart CUDA::curand
     PRIVATE qmc_flags
   )
+
+  target_link_libraries(bermudan_demo PRIVATE qmc)
+  target_compile_definitions(bermudan_demo PRIVATE QMC_WITH_CUDA=1)
 
   add_executable(mc_pricer src/main.cpp)
   target_link_libraries(mc_pricer PRIVATE qmc qmc_flags)
@@ -125,65 +123,50 @@ if(BUILD_TESTING)
 
   include(GoogleTest)
 
-  add_executable(test_european_risk
-    tests/test_european_risk.cpp
-  )
+  add_executable(test_bermudan_cpu tests/test_bermudan_cpu.cpp)
+  target_link_libraries(test_bermudan_cpu PRIVATE qmc_cpu qmc_flags GTest::gtest_main)
+  gtest_discover_tests(test_bermudan_cpu)
 
-  target_include_directories(test_european_risk SYSTEM
-    PRIVATE ${random123_SOURCE_DIR}/include
-  )
-
-  target_link_libraries(test_european_risk
-    PRIVATE qmc_cpu qmc_flags GTest::gtest_main
-  )
-
+  add_executable(test_european_risk tests/test_european_risk.cpp)
+  target_include_directories(test_european_risk SYSTEM PRIVATE ${random123_SOURCE_DIR}/include)
+  target_link_libraries(test_european_risk PRIVATE qmc_cpu qmc_flags GTest::gtest_main)
   gtest_discover_tests(test_european_risk)
-
   add_executable(test_risk_cpu tests/test_risk_cpu.cpp)
-
   target_link_libraries(test_risk_cpu
     PRIVATE qmc_cpu qmc_flags GTest::gtest_main
   )
-
   gtest_discover_tests(test_risk_cpu)
 
   add_executable(test_paths_cpu tests/test_paths_cpu.cpp)
-
   target_link_libraries(test_paths_cpu
     PRIVATE qmc_cpu qmc_flags GTest::gtest_main
   )
-
   gtest_discover_tests(test_paths_cpu)
 
   if(QMC_ENABLE_CUDA)
+    add_executable(test_bermudan_gpu tests/test_bermudan_gpu.cpp)
+    target_link_libraries(test_bermudan_gpu PRIVATE qmc qmc_flags GTest::gtest_main)
+    gtest_discover_tests(test_bermudan_gpu)
+
     add_executable(test_european
       tests/test_european.cpp
       tests/test_phase2.cpp
     )
-
     target_link_libraries(test_european
       PRIVATE qmc qmc_flags GTest::gtest_main
     )
-
     gtest_discover_tests(test_european)
 
-    add_executable(test_risk_gpu
-      tests/test_risk_gpu.cpp
-      tests/test_risk_optimized_gpu.cpp
-    )
-
+    add_executable(test_risk_gpu tests/test_risk_gpu.cpp tests/test_risk_optimized_gpu.cpp)
     target_link_libraries(test_risk_gpu
       PRIVATE qmc qmc_flags GTest::gtest_main
     )
-
     gtest_discover_tests(test_risk_gpu)
 
     add_executable(test_paths_gpu tests/test_paths_gpu.cpp)
-
     target_link_libraries(test_paths_gpu
       PRIVATE qmc qmc_flags GTest::gtest_main
     )
-
     gtest_discover_tests(test_paths_gpu)
   endif()
 endif()

@@ -1,209 +1,182 @@
-# Validation and the Phase 4 performance pass
+# Validation
 
 ## Scope
 
-The optimized path targets European contracts sharing spot, rate,
-volatility, and maturity.
+The optimized path targets European contracts sharing spot, rate, volatility, and
+maturity. It specializes the metric and reuses terminal/bumped scenarios across
+positions within a portfolio observation. The original generic implementation
+remains available as an independent algorithmic reference and fallback. It shares
+some mathematical primitives with the optimized path, so analytical checks remain
+necessary too.
 
-It specializes the metric and reuses terminal/bumped scenarios across
-positions within a portfolio observation.
-
-The generic implementation remains available as an algorithmic reference
-and fallback.
-
-It shares some mathematical primitives with the optimized path, so
-analytical checks remain necessary too.
-
-No speed improvement is claimed until measured on the target GPU.
-
-The original CSV established a finite-difference slowdown.
-It did not identify its hardware cause.
-
-Compiler resource reports and Nsight help distinguish spills, occupancy,
+Phase 4 target-GPU validation passed its CTest suite and all four CUDA sanitizer
+checks. The optimized portfolio path improved measured runtime on that setup.
+Those measurements do not establish speedups for other hardware or workloads.
+The original
+CSV established a finite-difference slowdown; it did not identify its hardware
+cause. Compiler resource reports and Nsight distinguish spills, occupancy,
 instruction cost, and scheduling effects.
 
 ## Run on the CUDA 12.6 machine
 
 ```bash
-chmod +x build.sh scripts/validate.sh
-
-bash scripts/validate.sh --sanitizers --benchmark
+chmod +x build.sh
+bash scripts/validate.sh --sanitizers --benchmark --bermudan
 ```
 
 The runner performs these steps, stopping on failure:
 
 1. Configure and build Release with tests enabled.
 2. Run the full CTest suite, including legacy pricing and Greek tests.
-3. Run memcheck, initcheck, racecheck, and synccheck on optimized GPU tests.
+3. Run memcheck, initcheck, racecheck, and synccheck on optimized risk and
+   Bermudan GPU tests, saving separate logs for each suite.
 4. Run a fixed-block risk benchmark and validate finite fields and z-scores.
+5. Run the independently valued Bermudan demo and aligned tree references.
 
-Build, test, sanitizer, and CSV logs are saved under
-`validation-<timestamp>/`.
+It saves build, test, sanitizer, and CSV logs under `validation-<timestamp>/`.
+This directory is ignored by Git. Repetition is for timing; it does not create
+independent statistical observations.
 
-This directory is ignored by Git.
-
-Timing repetitions do not create independent statistical observations.
-
-## Compute Sanitizer
-
-Compute Sanitizer comes from CUDA.
-
-The runner prefers the pinned toolkit's `bin/compute-sanitizer`.
-
-Override the location when necessary:
-
-```bash
-QMC_COMPUTE_SANITIZER=/path/to/compute-sanitizer \
-  bash scripts/validate.sh --sanitizers --benchmark
-```
-
-A missing sanitizer causes failure rather than a silent skip.
-
-A tool finding errors returns a nonzero exit code even if the test
-process itself succeeds.
-
-This prevents false green validation results.
+Compute Sanitizer comes from CUDA. The runner prefers the pinned toolkit's
+`bin/compute-sanitizer`; override it with `QMC_COMPUTE_SANITIZER` if necessary.
+A tool finding errors returns a nonzero exit code even if the test process itself
+returns success. This prevents false green validation results.
 
 ## Differential tests
 
-CPU tests compare individual observations with RNG replay across:
+CPU tests compare individual observations with RNG replay across model scales,
+negative and positive rates, calls/puts, paired/unpaired draws, and every metric.
+They check that generator consumption is unchanged, that portfolio means and SEs
+agree, and that a known strike-crossing stencil is correct.
 
-- Different spot scales.
-- Negative and positive rates.
-- Different volatilities and maturities.
-- Calls and puts.
-- Paired and unpaired draws.
-- Every supported metric.
+GPU tests compare the optimized and generic kernels at a fixed block count.
+They cover both reductions, all metrics, seeds, partial blocks, small observation
+counts, buffer growth, maximum batch size, offset quantities, and fallback for
+mixed models/products.
 
-They verify unchanged RNG consumption, matching portfolio means and SEs,
-and a known strike-crossing stencil.
-
-GPU tests compare optimized and generic kernels at a fixed block count.
-
-They cover both reductions, all metrics, multiple seeds, partial blocks,
-small observation counts, buffer growth, maximum batch size, offset
-quantities, and mixed-model/product fallback.
-
-Bit equality is not required.
-
-Direct terminal formulas and factored bumps change rounding.
-Tests use numerical tolerances rather than broad sampling-error bands,
-because fixed geometry aligns the shocks.
+Bit equality is not required between the two algorithms: direct terminal formulas
+and factored bumps change rounding. Tolerances are numerical, not broad sampling
+error bands, because fixed geometry aligns the shocks.
 
 ## Host memory and undefined-behavior checks
 
-Build a separate CPU sanitizer configuration on a normal host:
+On a normal host, build a separate CPU sanitizer configuration:
 
 ```bash
-cmake -S . -B build-cpu-asan \
-  -DQMC_ENABLE_CUDA=OFF \
+cmake -S . -B build-cpu-asan -DQMC_ENABLE_CUDA=OFF \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_CXX_FLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' \
   -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=address,undefined'
-
 cmake --build build-cpu-asan -j
-
-UBSAN_OPTIONS=halt_on_error=1 \
-  ctest --test-dir build-cpu-asan --output-on-failure
+UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build-cpu-asan --output-on-failure
 ```
 
-The local development environment passed AddressSanitizer and
-UndefinedBehaviorSanitizer checks with leak detection disabled.
-
-LeakSanitizer could not operate under that environment's tracing setup.
-Those results therefore do not validate leaks.
-
-Run the command above on an ordinary host for the normal sanitizer
-configuration.
-
-CUDA device checks still require the target GPU.
-
-## Compile-only checks
-
-The optimized CUDA translation unit was compile-checked with
-NVCC 13.0 and GCC 14.
-
-That does not establish runtime correctness or compatibility with the
-target's complete CUDA 12.6/GCC 11 configuration.
-
-Build and execute the supplied tests on the target setup.
+The local development environment passed AddressSanitizer and UndefinedBehaviorSanitizer
+checks with leak detection disabled because LeakSanitizer cannot operate under its
+tracing environment. That does not validate leaks; run the command above on an
+ordinary host for the normal sanitizer configuration. CUDA device checks still
+require the target GPU.
 
 ## Performance comparison
 
 ```bash
 ./build.sh risk 1000000 8 7 304 > risk-optimized.csv
-
-./build.sh risk 1000000 8 7 304 fd-gamma \
-  > gamma-optimized.csv
+./build.sh risk 1000000 8 7 304 fd-gamma > gamma-optimized.csv
 ```
 
-The final optional metric filter is one of:
+The final optional metric filter is one of `all`, `price`, `fd-delta`, `fd-gamma`,
+`fd-vega`, `pathwise-delta`, `pathwise-vega`, or `lr-delta`.
 
-- `all`
-- `price`
-- `fd-delta`
-- `fd-gamma`
-- `fd-vega`
-- `pathwise-delta`
-- `pathwise-vega`
-- `lr-delta`
+Compare `gpu-reference` with `gpu-batch` for the same portfolio workload, seed,
+path count, block count, and metric. Compare `gpu-batch-marginals` with
+`gpu-individual` for marginal launch batching. Portfolio fields in those two
+marginal-only rows are intentionally NaN.
 
-Compare `gpu-reference` with `gpu-batch` for the same portfolio workload,
-seed, path count, block count, and metric.
+The CSV records requested blocks. Actual blocks are capped for tiny workloads.
+Use a quiet machine, Release builds, warm-ups, and multiple timing repetitions.
+Inspect both kernel and total time. No automated speed threshold is imposed:
+hardware, thermal limits, WSL scheduling, and workload size affect results.
 
-Compare `gpu-batch-marginals` with `gpu-individual` for marginal launch
-batching.
-
-Portfolio fields in those two marginal-only rows are intentionally NaN.
-
-The CSV records requested blocks.
-Actual blocks are capped for tiny workloads.
-
-Use a quiet machine, Release builds, warm-ups, and repeated timings.
-Inspect both kernel and total time.
-
-No automated speed threshold is imposed because hardware, thermal
-limits, WSL scheduling, and workload size affect results.
-
-The benchmark gate requires finite portfolio statistics and absolute
-analytical z-scores below six.
-
-This is a stochastic diagnostic, not a proof.
-
-Finite-difference targets are analytical stencils.
-The gate does not test truncation bias relative to the exact derivative.
+The benchmark gate requires finite portfolio statistics and absolute analytical
+z-scores below six. This is a stochastic diagnostic, not a proof. Finite-difference
+targets are analytical stencils; the gate does not test truncation bias relative
+to the exact derivative.
 
 ## Resource reports and profiling
 
 ```bash
 ./build.sh build -DQMC_CUDA_RESOURCE_REPORT=ON
-
 ncu --set full --launch-count 1 \
   --kernel-name 'regex:.*european_risk_kernel.*' \
   ./build-cuda126/risk_benchmark 10000 4 1 304 fd-gamma
 ```
 
-The CUDA target includes line information.
+The CUDA target includes line information. Inspect registers, local-memory spills,
+occupancy, instructions, and execution time. The metric filter prevents the first
+profiled optimized kernel from being an unrelated price calculation. Profiling
+changes timings; use unprofiled runs for performance claims.
 
-Inspect registers, local-memory spills, occupancy, instructions,
-and execution time.
+## Phase 5 validation
 
-The metric filter prevents the first profiled optimized kernel from
-being an unrelated price calculation.
+The CPU suite covers CRR versus Black-Scholes, exercise ordering on a common
+grid, American put refinement, the positive-rate non-dividend call limit,
+deterministic and expiry cases, and malformed requests. Polynomial QR checks
+recover known coefficients and reject a deficient design.
 
-Profiling changes timings.
-Use unprofiled runs for performance claims.
+Policy checks cover independent valuation versus an aligned tree, European
+reduction to Black-Scholes, worker-count invariance, repeated training,
+degree fallback, empty ITM sets, seed separation, memory-budget overflow and
+invalid policies. Known-path checks verify payment date, discounting and stopping.
+The independent-seed experiment applies to a European schedule, where no policy
+approximation obscures the analytical sampling reference.
 
-## CPU-only validation
+The Bermudan/tree acceptance tolerance includes an explicit policy/tree allowance
+in addition to sampling uncertainty. It must not be described as a pure z-score
+check for the optimal Bermudan value.
+
+The GPU suite covers statistical comparison with CPU valuation, independent-seed
+European references, tiny and partial blocks, all supported block sizes, geometry
+invariance, buffer growth/shrink reuse, deterministic exercise and invalid input.
+The sanitizer runner executes this suite separately from the Phase 4 tests.
 
 ```bash
-bash scripts/validate.sh --cpu --benchmark
+./build.sh test -R 'Tree|Bermudan'
+bash scripts/validate.sh --cpu --bermudan
+bash scripts/validate.sh --sanitizers --benchmark --bermudan
 ```
 
-GPU sanitizer checks cannot be combined with CPU-only mode.
+Phase 5 CPU tests pass in the development environment, including address and
+undefined-behavior checks with leak detection disabled for the tracing limitation
+described above. The complete CUDA build also compiles and links with NVCC 13.0
+and GCC 14 in this environment. This does not establish CUDA 12.6 compatibility
+or runtime correctness. Target CUDA 12.6 execution
+and all four Compute Sanitizer tools remain required before marking Phase 5 GPU
+validation complete. Compilation alone is not runtime validation.
 
-Environment overrides for the runner are listed by:
+## WSL debugger access
 
-```bash
-bash scripts/validate.sh --help
+A sanitizer startup failure mentioning the WDDM debugger interface means the
+instrumentation did not initialize. Passing GoogleTests underneath that failure
+does not count as a sanitizer pass. Inspect the tool summary and exit status.
+
+For the previously observed Windows/WSL driver setup, enabling the NVIDIA debug
+interface resolved this startup failure. In an administrator Windows PowerShell:
+
+```powershell
+reg.exe add "HKLM\SOFTWARE\NVIDIA Corporation\GPUDebugger" /v EnableInterface /t REG_DWORD /d 1 /f
+reg.exe add "HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm" /v EnableDebugInterface /t REG_DWORD /d 1 /f
 ```
+
+Save running WSL work before `wsl --shutdown`, reopen Ubuntu, and rerun a focused
+sanitizer command. These are Windows configuration steps, not repository build
+steps. A new driver or WSL setup may have different requirements.
+
+## Generated artifacts
+
+Validation directories, root CSV output files and downloaded Debian
+packages are ignored. Keep run output outside source commits. CSV test fixtures
+can still be committed deliberately in a test-data directory.
+
+Ignore rules do not remove files already tracked by Git. The housekeeping commit
+removes those tracked artifacts from the current tree while preserving local
+copies and ordinary history.

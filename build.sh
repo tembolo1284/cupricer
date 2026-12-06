@@ -22,6 +22,7 @@ Commands:
   test [CTEST_ARGS...]       Run existing tests; does not build
   benchmark [ARGS...]       Run the path benchmark; does not build
   risk [ARGS...]            Run the Greeks/portfolio benchmark; does not build
+  bermudan [ARGS...]        Run the early-exercise demo; does not build
   clean                     Clean outputs, retaining CMake configuration
   help                      Show this help
 
@@ -30,6 +31,7 @@ Run targets:
   pricer       mc_pricer
   benchmark    path_benchmark (default for CPU)
   risk         risk_benchmark
+  bermudan     bermudan_demo (CPU and CUDA)
   reductions   mc_benchmark
 
 Examples:
@@ -37,6 +39,7 @@ Examples:
   ./build.sh test
   ./build.sh run
   ./build.sh risk 100000 4 5
+  ./build.sh bermudan 65536 262144 4
   ./build.sh --cpu build
   ./build.sh --cpu test -R RiskCPU
   ./build.sh --cpu risk 100000 8 5
@@ -166,13 +169,15 @@ run_target() {
         benchmark) executable=path_benchmark ;;
         reductions) executable=mc_benchmark ;;
         risk) executable=risk_benchmark ;;
+        bermudan) executable=bermudan_demo ;;
         *) fail "Unknown run target: $target" ;;
     esac
 
     if [[ "$PROFILE" == cpu &&
           "$target" != benchmark &&
-          "$target" != risk ]]; then
-        fail "CPU-only mode provides benchmark and risk targets."
+          "$target" != risk &&
+          "$target" != bermudan ]]; then
+        fail "CPU-only mode provides benchmark, risk, and bermudan targets."
     fi
 
     [[ -x "$BUILD_DIR/$executable" ]] ||
@@ -225,6 +230,9 @@ case "$COMMAND" in
         ;;
     risk)
         run_target risk "$@"
+        ;;
+    bermudan)
+        run_target bermudan "$@"
         ;;
     test)
         need ctest

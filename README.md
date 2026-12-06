@@ -15,15 +15,19 @@ C++20/CUDA Monte Carlo pricing and risk under constant-parameter GBM.
 - Pathwise delta/vega for Europeans and Asians.
 - European likelihood-ratio delta.
 - Batched estimates and covariance-aware risk for a single-model European book.
-- Metric-specialized European GPU kernels sharing portfolio scenarios.
+- Metric-specialized European GPU kernels that share scenarios within a portfolio.
 - Retained reference kernels, differential tests, and a validation runner.
+- CRR reference trees for European, Bermudan, and American vanilla options.
+- Longstaff-Schwartz Bermudan policies fitted with scaled Householder QR.
+- Independent CPU and CUDA valuation of frozen exercise policies.
 
 The path/risk engines use double precision. Phase 2 retains float payoff
 arithmetic with double statistics, its serial `std::mt19937_64` baseline,
 and CUB/Thrust benchmarks.
 
-There are no dividends, rebates, knock-ins, continuous lookbacks,
-or early exercise.
+There are no dividends, rebates, knock-ins, or continuous lookbacks.
+Early exercise supports vanilla calls and puts through a separate API.
+CUDA accelerates forward policy valuation; policy training runs on the CPU.
 
 ## Build and run
 
@@ -34,6 +38,7 @@ chmod +x build.sh
 ./build.sh test
 ./build.sh run
 ./build.sh risk 100000 4 5
+./build.sh bermudan 65536 262144 4
 ```
 
 The default is the validated CUDA 12.6/GCC 11/Ada profile.
@@ -41,16 +46,11 @@ Use `--cpu` before the command for CPU-only builds.
 
 Run, test, benchmark, and risk do not rebuild automatically.
 
-Phase 3's suite passed on the CUDA 12.6 setup.
+Phase 4 passed the target CUDA 12.6 test suite and all four Compute Sanitizer
+checks. Phase 5 CPU checks pass locally. Phase 5 CUDA execution and sanitizer
+checks must still be run on the target GPU. See [Validation](docs/validation.md).
 
-The optimized Phase 4 CPU checks pass locally, including observation-level
-comparison with the reference and address/undefined-behavior checks.
-
-GPU execution and CUDA sanitizer validation of the optimized kernel remain
-for the target setup. See the validation document for the precise scope
-of completed checks and remaining checks.
-
-CTest lists current tests without a count embedded in documentation.
+CTest lists the current tests without a count embedded in documentation.
 
 ## Documentation
 
@@ -59,7 +59,8 @@ CTest lists current tests without a count embedded in documentation.
 - [CUDA tutorial](docs/tutorial.md): simulation, threads, reductions, performance.
 - [Financial mathematics](docs/financial_math.md): products and estimators.
 - [Greeks](docs/greeks.md): derivatives, bump bias, covariance, and examples.
-- [Validation](docs/validation.md): reference checks, sanitizers, acceptance.
+- [Early exercise](docs/early_exercise.md): trees, regression, independent valuation, limitations.
+- [Validation](docs/validation.md): reference checks, sanitizers, and performance acceptance.
 
 ## Dependencies
 
@@ -80,14 +81,16 @@ cuRAND, CUB, and Thrust come from the selected CUDA Toolkit.
 2. Reductions, precision comparisons, CPU baseline, antithetics. Implemented.
 3. Asians, barriers, discrete lookbacks, control variates, multicore CPU,
    reusable GPU workspaces. Implemented.
-4. Greeks and portfolio batching. Implemented with the estimator restrictions
-   described in the docs. GPU validation and measured profiling remain.
+4. Greeks and portfolio batching. Implemented and validated on the target GPU,
+   with estimator restrictions described in the docs. Deeper profiling remains.
    The optimized European portfolio row shares terminal and bumped values.
-   Marginal rows remain separate simulations; broader path-state sharing
-   is future work.
-5. Bermudan puts via Longstaff-Schwartz: scaled bases, stable regression,
-   independent policy training/evaluation, and a CPU reference.
-6. American exercise-grid convergence and tree/PDE validation.
+   Marginal rows remain separate simulations; broader path-state sharing is future work.
+5. Vanilla Bermudan calls/puts via Longstaff-Schwartz. Implemented: scaled
+   polynomial QR, independent valuation, multicore CPU and CUDA policy evaluation,
+   and independent CRR references. Target GPU validation remains.
+6. Expanded American exercise-grid and training convergence studies,
+   policy-quality diagnostics, and PDE validation. The CRR reference already
+   supports American exercise; MC approximates it through Bermudan dates.
    Preserve the planned Crank-Nicolson fork with cuSPARSE tridiagonal
    solves or cyclic reduction and the obstacle treatment needed
    for American exercise.
@@ -98,4 +101,4 @@ cuRAND, CUB, and Thrust come from the selected CUDA Toolkit.
 Input errors return result errors; CUDA runtime failures currently abort.
 
 Reported standard errors describe sampling uncertainty, not bias
-or model error.
+or model error. Bermudan SEs additionally condition on the frozen fitted policy.

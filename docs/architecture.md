@@ -5,6 +5,9 @@
 Phase 2 `price_european` and Phase 3 `price_cpu`/`GpuWorkspace` remain available.
 
 Phase 4 adds `risk_cpu`, `risk_batch_cpu`, and a separate `RiskWorkspace`.
+
+Phase 5 adds `price_binomial`, `train_bermudan`, `price_bermudan_cpu`, and
+`BermudanWorkspace`. These use separate contract, configuration, and result types.
 Risk results use `estimate.value`, rather than overloading a price field.
 
 An `Evaluation` selects one metric per call.
@@ -28,13 +31,16 @@ Phase 2/3 retain their previous limits up to 1024.
 | `detail/cpu_normal.hpp` | Shared CPU Random123/Box-Muller implementation |
 | `cpu_pricer.cpp`, `path_pricer.cu` | Phase 3 scheduling and workspaces |
 | `risk.hpp` | Metrics, estimates, batches, analytical Greek APIs |
-| `detail/risk_sample.hpp` | Generic Greek observations and RNG replay |
-| `detail/european_risk.hpp` | Shared European scenarios and specialized payoffs |
-| `detail/device_moments.cuh` | Common GPU block reduction for risk kernels |
+| `detail/risk_sample.hpp` | CPU/device Greek observations and RNG replay |
 | `risk.cpp` | Greek references, risk validation, CPU risk scheduling |
-| `risk.cu` | Generic and specialized GPU risk kernels and workspace |
-| `risk_benchmark.cpp` | Estimators, bump sweeps, reference/optimized timing |
-| `scripts/validate.sh` | Tests, CUDA sanitizer runs, benchmark checks |
+| `risk.cu` | Batched GPU risk kernel and workspace |
+| `tree.hpp`, `tree.cpp` | Independent CRR reference and deterministic limits |
+| `bermudan.hpp`, `bermudan.cpp` | Exercise policies, CPU training and valuation |
+| `detail/least_squares.hpp` | Small polynomial Householder QR |
+| `detail/bermudan_sample.hpp` | Shared forward policy decisions and cash flows |
+| `bermudan.cu` | Observation-indexed CUDA policy valuation |
+| `bermudan_demo.cpp` | Independent valuation and aligned tree refinement |
+| `risk_benchmark.cpp` | Estimators, bump sweeps, batch/individual timing |
 
 `qmc_cpu` contains analytics and CPU implementations.
 `qmc` adds CUDA code.
@@ -53,7 +59,8 @@ Thread startup and joining are included in timings.
 Random123 Philox uses the seed as key and observation/draw-block IDs
 as counter. Open-interval uniforms are transformed with Box-Muller.
 
-Phase 3 and Phase 4 share this implementation, preserving the CPU stream mapping.
+Phase 3 and Phase 4 share this implementation, preserving the existing
+CPU stream mapping.
 
 ## GPU execution
 
@@ -63,61 +70,41 @@ Geometry changes can change samples.
 
 CPU/GPU transforms and mappings differ; compare statistically.
 
-The generic risk grid has one dimension for observation blocks and one
-for batch items. Its optional portfolio row replays identical RNG states
-across positions.
+The generic risk grid has one dimension for observation blocks and one for
+batch items. Its optional portfolio row replays identical RNG states across
+positions. It remains the reference implementation and fallback for mixed
+models/products.
 
-This remains the reference implementation and fallback for mixed models
-or products.
-
-For Europeans on one spot/rate/volatility/maturity model, the default GPU
-path specializes the metric at compile time.
-
-For each observation it generates terminal and bumped scenarios once,
-then applies the portfolio's strikes, call/put types, and quantities to
-those shared values.
-
-No per-contract RNG state copies or repeated exponentials are needed
-inside that portfolio loop.
-
-Marginal rows still simulate independently.
-All rows use matching random streams.
+When all positions are Europeans on one spot/rate/volatility/maturity model,
+the default GPU path specializes the metric at compile time. For each observation
+it generates a terminal scenario and any bumps once, then applies the portfolio's
+strikes, call/put types, and quantities to those shared values. No per-contract
+RNG state copies or repeated exponentials are needed inside that portfolio loop.
+Marginal rows still simulate independently. All rows use matching random streams.
 
 `RiskWorkspace::batch(..., aggregate, optimize)` and
-`estimate(..., optimize)` accept a final `optimize` flag, default true.
+`estimate(..., optimize)` accept a final `optimize` flag, default true. False
+forces the generic reference. Mixed batches fall back automatically. Fix a nonzero
+block count when comparing outputs: automatic occupancy differs between kernels
+and can change the RNG assignment. Algebraic simplification changes floating-point
+rounding, so differential tests use numerical tolerances rather than bit equality.
 
-False forces the generic reference.
-Mixed batches fall back automatically.
-
-Fix a nonzero block count when comparing outputs.
-Automatic occupancy differs between kernels and can change RNG assignment.
-
-Algebraic simplification changes floating-point rounding.
-Differential tests therefore use numerical tolerances rather than
-bit equality.
-
-Both implementations share the block-reduction helper in
-`detail/device_moments.cuh`.
-
-`detail/european_risk.hpp` holds the CPU/device scenario and payoff
-functions, tested independently of GPU execution.
+The specialized path and reference share the Welford block-reduction helper in
+`detail/device_moments.cuh`. `detail/european_risk.hpp` holds the CPU/device scenario
+and payoff functions, tested independently of GPU execution.
 
 ## Estimator state
 
 Generic finite differences copy the complete RNG state before evaluating
-base/up/down. Each copy replays the same shocks, including antithetic pairing.
-
-Optimized Europeans construct bumped terminal scenarios directly from
-the same normal draw.
-
-Neither implementation stores a full path matrix.
+base/up/down. Each copy replays the same shocks, including antithetic
+pairing. Optimized Europeans construct bumped terminal scenarios from the same
+normal draw directly. Neither implementation stores a full path matrix.
 
 Pathwise estimators maintain Brownian and tangent sums.
 Likelihood-ratio delta uses the European terminal normal and density score.
 
 Arithmetic-Asian controls differentiate their analytical geometric
-expectation as well as their sampled geometric payoff.
-Beta remains fixed.
+expectation as well as their sampled geometric payoff. Beta remains fixed.
 
 Every estimator emits one scalar observation accumulated with Welford
 statistics. Its SE includes bump covariance and pair correlation.
@@ -127,37 +114,35 @@ statistics. Its SE includes bump covariance and pair correlation.
 A batch may contain different supported products when aggregation
 is disabled.
 
-Aggregation requires Europeans with identical spot, rate, volatility,
-and maturity. Strikes, call/put type, and quantities can differ.
+Optional aggregation requires Europeans with identical spot, rate,
+volatility, and maturity. Strikes, call/put type, and quantities can differ.
 
 A portfolio observation is the weighted sum under common shocks.
-Its variance includes covariance.
-
-Do not sum marginal standard errors or their squares.
+Its variance includes covariance. Do not sum marginal standard errors
+or their squares.
 
 Portfolio Greeks describe a common spot or volatility shift to that model.
 This is not a multi-underlying correlation model.
 
 ## Workspace ownership and timing
 
-GPU workspaces own device buffers, host partials, and timing events.
+All GPU workspace types own device buffers, host partials, and events.
 They grow when needed, retain capacity, run synchronously on the default
 stream, and are not safe for concurrent use.
 
-Use each workspace on its construction device.
+Use each on its construction device.
 
 Risk total time includes request preparation, input upload, execution,
-partial transfer, and host merging.
-
-It excludes workspace construction and destruction.
+partial transfer, and host merging. It excludes workspace construction
+and destruction.
 
 Kernel time excludes transfers and host work.
 Kernel and total medians need not come from the same repetition.
 
 Invalid inputs and non-finite statistics return errors.
 CUDA failures abort through `CUDA_CHECK`.
-
 Allocation, thread creation, or oracle calls can throw.
+
 Finite inputs do not guarantee stability at extreme magnitudes.
 
 ## Validation
@@ -168,19 +153,16 @@ Phase 4 CPU checks include analytical Greeks, finite-difference analytical
 targets, Asian controls, reproducibility, and portfolios that cancel or
 scale both value and uncertainty.
 
-Optimized/reference checks cover every metric, paired/unpaired sampling,
-reductions, partial blocks, maximum batch capacity, mixed-model fallback,
-and several seeds.
+Phase 4 GPU tests and all four sanitizer tools passed on the target CUDA 12.6
+setup. Phase 5 GPU tests are supplied for target execution.
 
-CPU observation checks also verify RNG consumption and portfolio SEs.
-GPU checks are supplied for execution on the target machine.
-
-Shared mathematical code means CPU/GPU agreement is insufficient by itself.
-Analytical references remain necessary.
-
-Statistical gates retain a nonzero false-alarm probability.
-
+Optimized/reference checks cover every metric, paired/unpaired sampling, reductions,
+partial blocks, maximum batch capacity, mixed-model fallback, and several seeds.
+CPU observation checks also verify RNG consumption and portfolio standard errors.
 See [Validation](validation.md) for execution and profiling instructions.
+
+Shared payoff code means CPU/GPU agreement is insufficient by itself.
+Statistical gates retain a nonzero false-alarm probability.
 
 ## Build orchestration
 
@@ -188,5 +170,52 @@ The script pins CUDA 12.6 without changing system-wide links.
 CPU/system profiles and debug builds use separate directories.
 
 Build includes configuration.
-Run, test, benchmark, and risk use existing outputs.
+Run, test, benchmark, risk, and bermudan use existing outputs.
 Clean preserves the CMake cache.
+
+## Early-exercise data flow
+
+`BermudanContract` specifies a uniform integer time grid and strictly increasing
+pre-maturity exercise indices. Maturity is implicit. Time zero is exercisable
+only when index zero is listed. An empty schedule has European exercise.
+
+Training is serial CPU work. Exact GBM transitions generate an exercise-date
+matrix with one column per path and one row per exercise date, including
+maturity. Non-exercise grid points need not be simulated for vanilla contracts.
+The matrix budget limits this matrix, not every allocation in the training call.
+
+Backward induction discounts each path's selected future cash flow to the current
+date. Only in-the-money paths enter the regression. S/K is centered and scaled;
+a degree-zero through degree-three polynomial is fitted using Householder QR.
+Numerically deficient fits retry lower degrees. No ITM observations means that
+rule is disabled and valuation continues through that date.
+
+The policy records coefficients, scaling, date indices, training count and seed.
+Its training value is explicitly an in-sample diagnostic. The final price and SE
+come from fresh forward paths. Reusing the training seed is rejected; the seed
+check cannot establish the provenance of a manually edited policy.
+
+CPU forward evaluation uses Random123, fixed chunks and deterministic merging.
+CUDA uploads the small policy, generates paths and evaluates decisions within
+each thread, and reduces Welford statistics. It stores no valuation path matrix.
+The CPU and CUDA engines share policy evaluation logic, so tree and known-path
+checks remain essential independent evidence.
+
+Unlike the earlier CUDA engines, this kernel initializes cuRAND by observation
+index. Geometry changes preserve its shocks, with small reduction-rounding
+differences. CPU and GPU still use different normal mappings and are compared
+statistically. Per-observation RNG initialization adds overhead worth profiling.
+
+A pair of opposite-shock paths is one observation even if the two legs exercise
+at different dates. Each leg has its own alive flag and discounted cash flow.
+The kernel stops a pair only after both legs have stopped.
+
+`BermudanWorkspace` retains rule and partial buffers. Total call timing includes
+validation, allocation growth, upload, simulation, transfer and host merging.
+It excludes training and workspace construction/destruction. Kernel timing
+includes RNG initialization and forward valuation. There is no CUDA regression
+or CUDA training matrix in this phase.
+
+The tree uses O(N) storage and O(N squared) backward work. It is a separate CPU
+algorithm with its own validation and zero-volatility/expiry handling. Keep
+exercise dates aligned when refining N for the same Bermudan contract.
