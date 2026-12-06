@@ -12,8 +12,7 @@ necessary too.
 Phase 4 target-GPU validation passed its CTest suite and all four CUDA sanitizer
 checks. The optimized portfolio path improved measured runtime on that setup.
 Those measurements do not establish speedups for other hardware or workloads.
-The original
-CSV established a finite-difference slowdown; it did not identify its hardware
+The original CSV established a finite-difference slowdown; it did not identify its hardware
 cause. Compiler resource reports and Nsight distinguish spills, occupancy,
 instruction cost, and scheduling effects.
 
@@ -145,13 +144,21 @@ bash scripts/validate.sh --cpu --bermudan
 bash scripts/validate.sh --sanitizers --benchmark --bermudan
 ```
 
-Phase 5 CPU tests pass in the development environment, including address and
-undefined-behavior checks with leak detection disabled for the tracing limitation
-described above. The complete CUDA build also compiles and links with NVCC 13.0
-and GCC 14 in this environment. This does not establish CUDA 12.6 compatibility
-or runtime correctness. Target CUDA 12.6 execution
-and all four Compute Sanitizer tools remain required before marking Phase 5 GPU
-validation complete. Compilation alone is not runtime validation.
+Phase 5 passed the complete target CUDA 12.6 test suite. Memcheck, initcheck,
+racecheck and synccheck completed cleanly on both the optimized risk suite and
+the Bermudan GPU suite. The benchmark checks and independent Bermudan demo also
+completed. This is evidence for the tested configurations, not every possible
+contract or input magnitude.
+
+CPU tests also passed address and undefined-behavior checks in the development
+environment, with leak detection disabled for the tracing limitation described
+above. A separate complete build compiled and linked with NVCC 13.0/GCC 14.
+The target CUDA 12.6 runtime results, rather than that compilation alone, establish
+the validated project setup.
+
+The standalone [CUDA basics example](cuda_basics.md) is a separate teaching program.
+Its execution and sanitizer checks are not included in the pricing validation
+runner. Use the commands in that tutorial to check it on the target machine.
 
 ## WSL debugger access
 

@@ -44,16 +44,18 @@ chmod +x build.sh
 The default is the validated CUDA 12.6/GCC 11/Ada profile.
 Use `--cpu` before the command for CPU-only builds.
 
-Run, test, benchmark, and risk do not rebuild automatically.
+Run, test, benchmark, risk, and bermudan do not rebuild automatically.
 
-Phase 4 passed the target CUDA 12.6 test suite and all four Compute Sanitizer
-checks. Phase 5 CPU checks pass locally. Phase 5 CUDA execution and sanitizer
-checks must still be run on the target GPU. See [Validation](docs/validation.md).
+Phases 4 and 5 passed the target CUDA 12.6 test suite and all four Compute
+Sanitizer tools on the optimized risk and Bermudan GPU suites. The risk benchmark
+checks and independent Bermudan demo also completed. See [Validation](docs/validation.md).
 
 CTest lists the current tests without a count embedded in documentation.
 
 ## Documentation
 
+- [CUDA basics](docs/cuda_basics.md): first NVIDIA Runtime API program.
+- [Compute model](docs/compute_model.md): CPU/GPU scheduling, RNG and precision.
 - [Quick start](docs/quick_start.md): profiles, tests, benchmarks, profiling.
 - [Architecture](docs/architecture.md): APIs, ownership, randomness, timing.
 - [CUDA tutorial](docs/tutorial.md): simulation, threads, reductions, performance.
@@ -87,7 +89,7 @@ cuRAND, CUB, and Thrust come from the selected CUDA Toolkit.
    Marginal rows remain separate simulations; broader path-state sharing is future work.
 5. Vanilla Bermudan calls/puts via Longstaff-Schwartz. Implemented: scaled
    polynomial QR, independent valuation, multicore CPU and CUDA policy evaluation,
-   and independent CRR references. Target GPU validation remains.
+   and independent CRR references. Target CUDA 12.6 tests and sanitizer checks pass.
 6. Expanded American exercise-grid and training convergence studies,
    policy-quality diagnostics, and PDE validation. The CRR reference already
    supports American exercise; MC approximates it through Bermudan dates.

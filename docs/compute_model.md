@@ -1,182 +1,211 @@
-# GPU and CPU execution in cupricer
+# GPU and CPU execution in cuPricer
 
-This project runs the same Monte Carlo on two backends: a multicore CPU
-implementation and a CUDA GPU implementation. This document explains why both
-exist, how each maps the problem onto its hardware, and which one to reach for.
-It describes the infrastructure as built, not CUDA in general.
+cuPricer evaluates pricing and risk estimators on multicore CPUs and NVIDIA GPUs.
+The hardware schedules the work differently, while supported comparisons target
+the same mathematical quantity. Random draws, floating-point arithmetic and
+reduction order can differ.
 
-## Why two backends
+Start with [CUDA basics](cuda_basics.md) if threads, kernels and device memory
+are new. This document explains how those ideas appear in this project.
 
-The two backends are not redundant. Each earns its place.
+## Why keep both backends?
 
-The CPU path is the reference. Its payoff and path code is shared with the GPU
-(see below), so when the two agree it confirms the GPU plumbing, and when a
-product has no closed form the CPU result is the thing the GPU is checked
-against. It is also the fallback when no GPU is present, and for small jobs it
-has lower latency because there is no kernel launch or device transfer.
+The CPU provides a portable implementation, a useful cross-check, and a baseline
+for measuring GPU benefit. It can also avoid device launch and transfer overhead
+for small jobs. The break-even point depends on the product, sample count,
+worker count, allocation reuse and machine.
 
-The GPU path is the throughput engine. Once the work is large enough to hide
-launch and transfer overhead, it prices and risks far faster than the CPU, and
-the fused European risk kernel widens that gap further.
+The GPU exposes much more parallel work across observations and portfolio items.
+It is especially useful when enough work is batched into each call to amortize
+setup. It is not automatically faster for every request.
 
-## One simulation, two execution models
+The CPU is not an independent mathematical oracle when it shares payoff code
+with the GPU. Both can agree on the same mistake. Analytical prices, known-path
+checks, tree references and statistical experiments provide additional evidence.
+Correctness is a requirement of both backends. CPU-only builds are supported;
+a failed CUDA request does not automatically retry on the CPU.
 
-A Monte Carlo price is an average over independent sample paths. Both backends
-compute the same estimator. They differ only in how the samples are spread
-across hardware.
+Phase 5 separates CPU policy training from CPU or GPU forward valuation. An
+independent valuation of a fitted exercise policy targets that policy's value,
+which need not equal the optimal Bermudan value.
 
-The CPU divides the observations into fixed chunks of 2048. Worker threads
-(`std::jthread`) claim chunk indices through a relaxed atomic counter, each
-chunk is processed by one thread into its own statistics record, and the
-records merge in index order at the end. A handful of cores each do a large
-slice of the work.
+## Work units and CPU scheduling
 
-The GPU launches thousands of threads. Threads are grouped into warps of 32
-that execute in lockstep (SIMT: one instruction, many threads). Warps are
-grouped into blocks that share fast on-chip memory, and blocks are distributed
-across the streaming multiprocessors (SMs) of the device. Each thread does a
-small slice of the work, and the hardware hides memory and arithmetic latency
-by keeping many warps resident and switching between them.
+The main reduction unit is an observation:
 
-The headline consequence: the CPU wins on per-job latency and on small jobs,
-the GPU wins on throughput once the job is large enough to fill it.
+- A discounted payoff under ordinary sampling.
+- An average of two discounted payoffs under antithetic sampling.
+- A Greek contribution or common-random-number finite-difference stencil.
+- A quantity-weighted portfolio observation when aggregation is enabled.
 
-## The shared sample core
+CPU path/risk valuation and Bermudan forward valuation use fixed chunks of 2048
+observations. Workers claim chunk indices through a relaxed atomic counter.
+Each chunk has one owner and its own Welford statistics. After joining workers,
+the host merges chunks in index order.
 
-The per-path math lives in one place, `detail::path_sample.hpp`, marked
-`__host__ __device__` so the exact same source compiles for both backends. The
-CPU calls it from its worker loop; the GPU calls it from the kernel. The Greeks
-layer does the same through `risk_sample.hpp`.
+This preserves CPU random-number assignment and merge order across worker counts
+for a fixed build and request. It does not make every project algorithm parallel:
+Bermudan training and the tree reference currently run serially.
 
-This is deliberate. It means a CPU/GPU agreement test is checking that the two
-execution models and reductions produce the same answer, not that two separate
-reimplementations of the payoff happen to match. It also means a payoff bug
-shows up identically on both sides, which is why CPU/GPU agreement alone cannot
-prove payoff correctness. That job is left to the analytic oracles and the
-known-path tests.
+## GPU scheduling
 
-## Random numbers for parallel work
+A kernel is a function launched across a grid of CUDA threads. Threads belong to
+blocks; each block executes on one streaming multiprocessor, or SM. Resources
+limit how many blocks and warps can be resident at once. Additional blocks wait
+for execution capacity.
 
-Ordinary sequential generators like Mersenne Twister are a poor fit for
-parallel Monte Carlo, because a single stream has to be advanced in order and
-splitting it across threads without overlap is awkward.
+A warp contains 32 threads. Instructions issue to participating lanes in a SIMT
+model. Branches can leave some lanes inactive. Modern NVIDIA scheduling does not
+justify assuming that neighboring lanes synchronize implicitly; cooperative work
+needs the appropriate synchronization operations.
 
-Both backends use counter-based Philox instead. A Philox draw is a stateless
-function of a counter and a key, so any thread can jump directly to its own
-slice of the sequence with no shared state and no coordination. On the GPU each
-thread takes a cuRAND Philox subsequence indexed by its global thread id. On the
-CPU each observation gets a disjoint Philox counter range through Random123,
-then Box-Muller turns the uniform output into normals.
+A CUDA thread is not an operating-system thread or a dedicated physical core.
+Launching more blocks than can be resident is normal and supported. Many paths
+can also be handled by a smaller grid using a grid-stride loop.
 
-Because the stream assignment is explicit, a fixed seed gives reproducible
-results. Note what that does and does not buy you. It buys repeatability under a
-fixed execution configuration. It does not make a result accurate, and it is not
-a proof that the streams are statistically independent. The CPU and GPU draw
-different numbers and transform them differently, so they agree statistically,
-not bit for bit.
+## Grid-stride loops and occupancy
 
-## Grid-stride loops decouple threads from paths
+A one-dimensional thread starts at
 
-A thread does not own exactly one path. Each GPU thread runs a grid-stride loop:
-it handles path `i`, then `i + total_threads`, and so on until the paths run
-out. The same pattern appears on the CPU as the chunk loop.
+```cpp
+std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+std::size_t stride = std::size_t(gridDim.x) * blockDim.x;
+```
 
-This separates how many threads you launch from how many paths you simulate.
-The launch is sized to fill the hardware, using
-`cudaOccupancyMaxActiveBlocksPerMultiprocessor` times the SM count, and each
-thread then strides over as many paths as the job requires. You never launch one
-thread per path and oversubscribe the device.
+It processes i, i+stride, i+2*stride, and so on while i is in range. In the pricing
+kernels those indices represent observations, which can contain two path legs.
 
-## Reductions: combining per-thread results
+The automatic launch configuration uses occupancy calculations and SM count to
+choose a bounded grid. Explicit configurations are also supported where exposed
+by the API. `cudaOccupancyMaxActiveBlocksPerMultiprocessor` estimates residency
+limits for a particular kernel and block size; it does not promise maximum speed.
 
-Each thread accumulates running statistics for its own paths using Welford
-moments (`detail::moments.hpp`), which track count, mean, and sum of squared
-deviations, and merge pairwise. Welford is used rather than summing raw payoffs
-and payoffs-squared because the raw-moment formula subtracts two large nearly
-equal numbers and loses precision. Welford avoids that cancellation.
+Registers, shared memory, instruction cost and workload size affect performance.
+Use occupancy as a starting point, then measure.
 
-Combining the per-thread results into one block result is the reduction, and the
-GPU offers two, selectable at runtime:
+## Shared mathematics and separate references
 
-The warp-shuffle reduction uses `__shfl_down_sync` to sum the 32 lanes of a warp
-directly through registers, with no shared memory and no barrier. Each warp
-leader then writes its partial to a small shared buffer, and the first warp
-reduces those. The shared-memory reduction instead stores one record per thread
-in shared memory and merges pairs in a tree, synchronizing between stages.
+`include/qmc/detail/path_sample.hpp` contains shared CPU/device path and payoff
+logic. `risk_sample.hpp` supplies generic Greek observations. The optimized
+European risk path uses `european_risk.hpp` to prepare shared terminal and bumped
+scenarios. Bermudan forward decisions live in `bermudan_sample.hpp`.
 
-Measured on this workload the two are close, and shared memory is often as fast
-as warp. The reason is that this kernel is bound by the per-path cost (the
-Philox draw, the `exp`, the payoff), not by the reduction. The warp version is
-the right primitive to know, but on a simulation-bound kernel it does not move
-total time much. That is a finding worth stating plainly, not a disappointment.
+Host/device annotations let relevant helpers compile for both processors.
+Identical source does not guarantee identical floating-point instructions or bits.
 
-The final cross-block combine happens on the host, in fixed array order. This is
-what makes a run bitwise reproducible for a given seed and launch geometry. An
-`atomicAdd` into one global accumulator would reintroduce nondeterministic
-floating-point ordering, so identical inputs could differ in the low bits from
-run to run. Copying a few hundred block partials back and summing them in order
-costs almost nothing and buys exact reproducibility.
+For products without a closed form, CPU/GPU comparison checks execution and
+statistical consistency. Known-path tests check conventions. The independent CRR
+tree adds a different algorithm for vanilla early exercise. No single comparison
+establishes correctness on its own.
 
-## The workspace: owning device resources
+## Random numbers
 
-Device allocations and CUDA events are expensive to create and destroy on every
-call. The `GpuWorkspace` and `RiskWorkspace` types own those resources (the
-device and host partial buffers, the timing events, the device identity) and
-reuse them across calls, growing capacity when a larger job needs it.
+CPU path/risk and Bermudan simulation use Random123 Philox with the seed as key and observation/draw
+indices in the counter. Box-Muller transforms open-interval uniforms into normals.
 
-The pattern is deliberately simple and has limits worth knowing. Calls are
-synchronous and use the default stream. A workspace is not safe for concurrent
-calls, so concurrent clients need separate workspaces, each used on the device
-it was constructed on (the destructor checks this). Persistent RNG state, custom
-streams, pinned transfers, and CUDA graphs are not implemented. These are
-deliberate omissions, not oversights, and the benchmark's `gpu-fresh` versus
-`gpu-reused` rows show what the reuse is worth.
+Earlier GPU pricing/risk kernels use cuRAND Philox subsequences indexed by thread.
+A thread consumes its stream across its grid-stride observations. Changing launch
+geometry can therefore change those samples.
 
-## Timing: what the numbers mean
+The Phase 5 Bermudan GPU kernel initializes cuRAND by observation index instead.
+Its random samples remain assigned to the same observations when geometry changes,
+although floating-point reduction order can still change low-order bits.
 
-Kernel time is measured with CUDA events bracketing the launch. It covers RNG
-initialization, path evolution, payoff, and the on-device reduction. It does not
-include host setup, the device-to-host copy, or the host merge.
+Philox's counter-based construction makes explicit parallel assignment convenient.
+The cuRAND interface still exposes mutable state for counters and cached draws.
+The Phase 2 benchmark retains its serial Mersenne Twister baseline.
+Other generator families can also support parallel simulation with suitable stream
+management; Philox is the choice used here, not the only possible design.
 
-Total time includes those. The gap between kernel and total is launch overhead,
-transfers, and merging, and for small jobs that overhead can dominate, so a
-faster kernel barely changes total time. CPU total time includes allocation, the
-draws, the simulation, worker startup and join, and the final merge. Compare
-like with like, and never report a serial CPU time as if it were the multicore
-number.
+A seed provides repeatability under the stated conditions. It does not certify
+accuracy, independence or freedom from implementation mistakes. CPU and GPU normal
+streams differ, so comparisons use statistical uncertainty rather than bit equality.
 
-## Precision: FP32 versus FP64
+## Reductions and reproducibility
 
-The path math can run in single or double precision; the accumulators and the
-reduction stay double either way. On this hardware (an RTX 4090 Laptop GPU)
-single precision roughly triples path throughput, because consumer GPUs
-rate-limit FP64 to a small fraction of their FP32 rate. On a datacenter GPU with
-full-rate FP64 the gap is much smaller.
+Welford statistics track count, mean and the sum of squared deviations. Pairwise
+merges avoid the particularly cancellation-prone raw formula E[X squared] minus
+E[X] squared, although all floating-point methods still have rounding limits.
 
-Single precision is not free. It adds noise to the estimate, which shows up as a
-slightly larger spread in the validation z-score. For the vanilla contracts here
-that spread stays inside the gate, so the speed is worth it, but a contract with
-heavy cancellation could change that calculus. Precision is a knob to measure,
-not a default to assume.
+The selectable reductions in the price/risk engines are:
 
-## When to use which
+- Shared-memory trees, with synchronization between merge stages.
+- Warp shuffles, followed by shared storage for warp partials and a block merge.
 
-Reach for the CPU when the job is small, when you want the lowest latency for a
-single price, when no GPU is available, or when you need the reference answer to
-validate the GPU against.
+The shuffles exchange components of a statistics record. They do not merely sum
+payoffs, and the complete block reduction still uses shared memory and a barrier.
+The Phase 5 policy kernel currently uses the warp-based helper directly.
 
-Reach for the GPU when the job is large enough to amortize launch and transfer,
-when you need many prices or Greeks at once, and above all for the batched
-European risk path, where sharing one set of terminal values across every bump
-turns the finite-difference Greeks into a 15 to 20x win over the reference and a
-larger one over the multicore CPU.
+Block partials return to the host and merge in a fixed order. Together with fixed
+random-number assignment and deterministic per-block operations, this supports
+repeatable results for a fixed build, device and launch configuration. It does
+not promise bit equality across compilers, toolkit versions, devices or geometry.
 
-The rule of thumb: the CPU owns latency and correctness, the GPU owns
-throughput. The project keeps both so each can do the job it is best at.
+A single global floating-point atomic accumulator would generally allow execution
+order to affect rounding. The host merge avoids that source of variation. Transfer
+and merge overhead still exists and is included in total timing.
+
+If two reductions have similar timings, record that result. Similarity alone does
+not prove the workload is RNG-bound, compute-bound or memory-bound. Profiling is
+needed to attribute the bottleneck.
+
+## Workspaces and timing
+
+`GpuWorkspace`, `RiskWorkspace` and `BermudanWorkspace` retain buffers and events.
+They grow capacity as needed, run synchronously through the default stream, and
+must not receive concurrent calls. Use each on its construction device.
+`GpuWorkspace` and `RiskWorkspace` switch to their owning device for cleanup
+if needed; `BermudanWorkspace` expects that device to remain current at cleanup.
+
+Retained buffers avoid repeated allocation, but the kernels currently initialize
+RNG state during calls. Custom streams, pinned-transfer pipelines, persistent RNG
+buffers and CUDA graphs are not implemented.
+
+CUDA event timing measures a device execution interval around the kernel,
+including RNG initialization and device reductions. Host total time also covers
+request preparation, applicable allocation growth, transfers and host merging.
+It excludes workspace construction/destruction where documented. Bermudan policy
+training is a separate operation with its own timing.
+
+The total-minus-kernel gap is an aggregate overhead measure, not a precise
+attribution of launch, transfer and host costs. Use a profiler for that breakdown.
+CPU valuation timing includes worker startup/join and its host work.
+
+## Precision and performance claims
+
+Phase 2 European pricing supports float or double payoff arithmetic with double
+statistics. The later path/risk engines and Bermudan implementation currently use
+double precision; they do not expose a general FP32 path-simulation mode.
+
+FP32 can improve throughput on this hardware, but a particular speed ratio must
+come from the matching benchmark. Instruction mix, RNG, memory traffic and FP64
+capability all matter. Datacenter GPUs also vary in their FP64 capabilities.
+
+Rounding error is not simply extra Monte Carlo noise. Precision changes can cause
+bias, cancellation or different stopping decisions. The reported sampling SE does
+not account for those effects. Compare values, SEs, references and sensitive edge
+cases before adopting lower precision.
+
+The Phase 4 benchmark showed large improvements for selected finite-difference
+portfolio metrics when shared scenarios replaced repeated work. Those ratios
+compare the optimized kernel with its reference on that workload. They are not
+universal CPU/GPU speedup factors or guarantees for exotic/early-exercise products.
+
+## Choosing a backend
+
+Measure serial CPU, multicore CPU and reused GPU workspaces on the intended job.
+Use matched products, dates, estimators, precision and useful accuracy. Report
+both kernel time and total time where available.
+
+The CPU is useful for portability, independent execution checks and smaller jobs.
+The GPU is useful for large or batched parallel workloads. Neither owns correctness,
+and neither wins every latency comparison.
 
 ## See also
 
-- [Architecture](architecture.md) for targets, files, and the workspace API.
-- [Tutorial](tutorial.md) for the CUDA concepts at more length.
-- [Financial mathematics](financial_math.md) for the estimators and RNG details.
-- [Validation](validation.md) for the test and sanitizer harness.
+- [CUDA basics](cuda_basics.md): a first NVIDIA Runtime API program.
+- [Architecture](architecture.md): APIs, ownership and implementation files.
+- [Tutorial](tutorial.md): project simulation and reduction concepts.
+- [Financial mathematics](financial_math.md): products, uncertainty and controls.
+- [Early exercise](early_exercise.md): training and independent policy valuation.
+- [Validation](validation.md): tests, sanitizers and benchmark interpretation.

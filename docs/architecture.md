@@ -64,7 +64,7 @@ CPU stream mapping.
 
 ## GPU execution
 
-cuRAND Philox assigns subsequences by global thread ID.
+Phase 2 through Phase 4 cuRAND kernels assign subsequences by global thread ID.
 A thread processes observations in a grid-stride loop.
 Geometry changes can change samples.
 
@@ -154,7 +154,7 @@ targets, Asian controls, reproducibility, and portfolios that cancel or
 scale both value and uncertainty.
 
 Phase 4 GPU tests and all four sanitizer tools passed on the target CUDA 12.6
-setup. Phase 5 GPU tests are supplied for target execution.
+setup. Phase 5 tests and all four tools also passed on the Bermudan GPU suite.
 
 Optimized/reference checks cover every metric, paired/unpaired sampling, reductions,
 partial blocks, maximum batch capacity, mixed-model fallback, and several seeds.
