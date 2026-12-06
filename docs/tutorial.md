@@ -3,6 +3,7 @@
 ## Work units
 
 A plain observation is one discounted payoff.
+
 An antithetic observation is the average of two payoffs with opposite shocks.
 
 In Phase 4, an observation can be a finite-difference stencil, tangent,
@@ -13,8 +14,12 @@ Reduce these observations rather than independently estimated components.
 GPU threads process observations in grid-stride loops.
 Paths are independent work units; time steps within a path remain sequential.
 
-Finite differences replay the same RNG state for bumped parameters
-instead of storing a path matrix.
+Generic finite differences replay the same RNG state for bumped parameters.
+
+Optimized Europeans construct bumped scenarios directly from the same
+normal shock.
+
+Neither approach stores a path matrix.
 
 ## Kernel flow
 
@@ -27,12 +32,17 @@ instead of storing a path matrix.
 
 A risk batch uses grid.y for contracts and an optional portfolio row.
 
-It reduces launch overhead but still evolves each contract's paths
-separately. Common streams align scenarios; they do not eliminate
-duplicate computation.
+For compatible Europeans, metric-specialized kernels prepare each
+observation's terminal and bumped values once for the portfolio.
 
-A future terminal-state/tangent buffer could trade memory traffic for
-less repeated European simulation. Measure before choosing that tradeoff.
+The strike/quantity loop then uses those values without repeating
+simulation. This removes expensive RNG replay from the portfolio loop.
+
+Marginal rows still perform their own simulation.
+Mixed models and products use the generic path.
+
+A future terminal-state/tangent buffer could share work across marginal
+rows too, at the cost of additional global-memory traffic.
 
 ## Resource use
 
@@ -46,17 +56,19 @@ the final merge.
 Neither automatically wins an entire pricing workload.
 
 Occupancy is a resource measure, not a speed target.
+
 More resident warps can hide latency, while tight register budgets
 can add spills.
 
 Price kernels support up to 1024 threads.
-The risk kernel supports up to 256 because RNG replay and derivatives
+Risk kernels support up to 256 because RNG replay and derivatives
 increase state.
 
 Launch bounds constrain compilation; they do not force every launch
 to use the maximum size.
 
 There is no large global path matrix in the current engine.
+
 Coalescing becomes more significant if exercise-date states or shared
 terminal buffers are introduced.
 
@@ -70,6 +82,7 @@ across worker counts.
 
 Thread creation and joining are timed.
 Small jobs can lose to overhead.
+
 A persistent pool is an optimization to investigate later.
 
 ## Accuracy and performance
@@ -78,20 +91,26 @@ Common random numbers reduce noise in bumped differences.
 They do not remove finite-difference bias.
 
 Gamma and discontinuous barrier payoffs need particular care when
-choosing bumps. A smaller SE does not establish that bias is small.
+choosing bumps.
+
+A smaller SE does not establish that bias is small.
 
 Controls can reduce variance more than a low-level kernel optimization.
 
 Compare time at similar useful accuracy.
+
 `total_ms * se^2` is a local proxy when variance scales as 1/N.
 It excludes bias and model error.
 
 Use serial and multicore baselines, matched products/schedules/estimators,
 and both kernel and full-call timings.
 
+Compare `gpu-reference` with `gpu-batch` for the same aggregate workload.
+
 Compare `gpu-batch-marginals` with `gpu-individual` for equal marginal
-workloads. The portfolio row adds work and provides covariance-aware
-uncertainty.
+workloads.
+
+The portfolio row adds work and provides covariance-aware uncertainty.
 
 Use Nsight for diagnosis and ordinary runs for timing.
 

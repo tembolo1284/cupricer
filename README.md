@@ -15,6 +15,8 @@ C++20/CUDA Monte Carlo pricing and risk under constant-parameter GBM.
 - Pathwise delta/vega for Europeans and Asians.
 - European likelihood-ratio delta.
 - Batched estimates and covariance-aware risk for a single-model European book.
+- Metric-specialized European GPU kernels sharing portfolio scenarios.
+- Retained reference kernels, differential tests, and a validation runner.
 
 The path/risk engines use double precision. Phase 2 retains float payoff
 arithmetic with double statistics, its serial `std::mt19937_64` baseline,
@@ -40,10 +42,15 @@ Use `--cpu` before the command for CPU-only builds.
 Run, test, benchmark, and risk do not rebuild automatically.
 
 Phase 3's suite passed on the CUDA 12.6 setup.
-Phase 4's CPU suite passes locally; the new GPU risk kernel still needs
-validation on that setup.
 
-CTest lists the current tests without a count embedded in documentation.
+The optimized Phase 4 CPU checks pass locally, including observation-level
+comparison with the reference and address/undefined-behavior checks.
+
+GPU execution and CUDA sanitizer validation of the optimized kernel remain
+for the target setup. See the validation document for the precise scope
+of completed checks and remaining checks.
+
+CTest lists current tests without a count embedded in documentation.
 
 ## Documentation
 
@@ -52,6 +59,7 @@ CTest lists the current tests without a count embedded in documentation.
 - [CUDA tutorial](docs/tutorial.md): simulation, threads, reductions, performance.
 - [Financial mathematics](docs/financial_math.md): products and estimators.
 - [Greeks](docs/greeks.md): derivatives, bump bias, covariance, and examples.
+- [Validation](docs/validation.md): reference checks, sanitizers, acceptance.
 
 ## Dependencies
 
@@ -74,8 +82,9 @@ cuRAND, CUB, and Thrust come from the selected CUDA Toolkit.
    reusable GPU workspaces. Implemented.
 4. Greeks and portfolio batching. Implemented with the estimator restrictions
    described in the docs. GPU validation and measured profiling remain.
-   The current batch launch does not yet share evolved path states
-   across contracts.
+   The optimized European portfolio row shares terminal and bumped values.
+   Marginal rows remain separate simulations; broader path-state sharing
+   is future work.
 5. Bermudan puts via Longstaff-Schwartz: scaled bases, stable regression,
    independent policy training/evaluation, and a CPU reference.
 6. American exercise-grid convergence and tree/PDE validation.

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(cuda_mc_pricer VERSION 0.4.0 LANGUAGES CXX)
+project(cuda_mc_pricer VERSION 0.4.1 LANGUAGES CXX)
 
 option(QMC_ENABLE_CUDA "Build CUDA pricing and benchmarks" ON)
 
@@ -74,6 +74,22 @@ if(QMC_ENABLE_CUDA)
     src/risk.cu
   )
 
+  target_compile_options(qmc PRIVATE
+    $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>
+  )
+
+  option(
+    QMC_CUDA_RESOURCE_REPORT
+    "Print CUDA kernel resource usage"
+    OFF
+  )
+
+  if(QMC_CUDA_RESOURCE_REPORT)
+    target_compile_options(qmc PRIVATE
+      $<$<COMPILE_LANGUAGE:CUDA>:--resource-usage>
+    )
+  endif()
+
   target_link_libraries(qmc
     PUBLIC qmc_cpu CUDA::cudart CUDA::curand
     PRIVATE qmc_flags
@@ -109,16 +125,34 @@ if(BUILD_TESTING)
 
   include(GoogleTest)
 
+  add_executable(test_european_risk
+    tests/test_european_risk.cpp
+  )
+
+  target_include_directories(test_european_risk SYSTEM
+    PRIVATE ${random123_SOURCE_DIR}/include
+  )
+
+  target_link_libraries(test_european_risk
+    PRIVATE qmc_cpu qmc_flags GTest::gtest_main
+  )
+
+  gtest_discover_tests(test_european_risk)
+
   add_executable(test_risk_cpu tests/test_risk_cpu.cpp)
+
   target_link_libraries(test_risk_cpu
     PRIVATE qmc_cpu qmc_flags GTest::gtest_main
   )
+
   gtest_discover_tests(test_risk_cpu)
 
   add_executable(test_paths_cpu tests/test_paths_cpu.cpp)
+
   target_link_libraries(test_paths_cpu
     PRIVATE qmc_cpu qmc_flags GTest::gtest_main
   )
+
   gtest_discover_tests(test_paths_cpu)
 
   if(QMC_ENABLE_CUDA)
@@ -126,21 +160,30 @@ if(BUILD_TESTING)
       tests/test_european.cpp
       tests/test_phase2.cpp
     )
+
     target_link_libraries(test_european
       PRIVATE qmc qmc_flags GTest::gtest_main
     )
+
     gtest_discover_tests(test_european)
 
-    add_executable(test_risk_gpu tests/test_risk_gpu.cpp)
+    add_executable(test_risk_gpu
+      tests/test_risk_gpu.cpp
+      tests/test_risk_optimized_gpu.cpp
+    )
+
     target_link_libraries(test_risk_gpu
       PRIVATE qmc qmc_flags GTest::gtest_main
     )
+
     gtest_discover_tests(test_risk_gpu)
 
     add_executable(test_paths_gpu tests/test_paths_gpu.cpp)
+
     target_link_libraries(test_paths_gpu
       PRIVATE qmc qmc_flags GTest::gtest_main
     )
+
     gtest_discover_tests(test_paths_gpu)
   endif()
 endif()

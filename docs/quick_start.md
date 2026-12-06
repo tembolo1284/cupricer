@@ -35,6 +35,7 @@ Profiles use `build-cuda126`, `build-cpu`, and `build-system`.
 Debug adds `-debug`.
 
 Use the same flags when launching or cleaning that build.
+
 The system profile can recreate the earlier driver/runtime mismatch.
 The pinned profile remains the validated choice for the current WSL setup.
 
@@ -80,6 +81,7 @@ Use CMake directly with a new directory for custom toolchains.
 New directories prefer Ninja when available.
 
 Dependency commits and release labels are in README.
+
 Local sources can be supplied with `FETCHCONTENT_SOURCE_DIR_RANDOM123`
 and `FETCHCONTENT_SOURCE_DIR_GOOGLETEST`.
 
@@ -87,29 +89,47 @@ and `FETCHCONTENT_SOURCE_DIR_GOOGLETEST`.
 
 ```bash
 ./build.sh benchmark 1000000 64 8 5 > paths.csv
-./build.sh risk 1000000 8 5 > risk.csv
+./build.sh risk 1000000 8 5 304 > risk.csv
 ./build.sh --cpu risk 1000000 8 5 > risk-cpu.csv
 ./build.sh run reductions 1000000 5 > reductions.csv
 ```
 
-Path arguments: even payoff count, steps, workers, repeats.
+Path arguments:
 
-Risk arguments: even base-path budget, workers, repeats.
+1. Even payoff count.
+2. Steps.
+3. Workers.
+4. Repeats.
+
+Risk arguments:
+
+1. Even base-path budget.
+2. Workers.
+3. Repeats.
+4. Optional blocks.
+5. Optional metric name.
+
 Workers zero means automatic selection.
+Blocks zero means automatic occupancy sizing.
+
+Use a fixed nonzero block count for optimized/reference comparisons.
 
 One warm-up precedes each row.
 Fixed-seed timing repetitions are not independent statistical experiments.
 
-Finite differences evaluate several scenarios per base observation,
-so the path budget is not a count of all evolved paths.
+Finite differences evaluate several scenarios per base observation.
+The path budget is not a count of all evolved paths.
 
 Risk benchmarks use a four-position European book and sweep bumps.
 
 For finite differences, `analytic_target` is the matching analytical
 finite-difference stencil, not the exact derivative.
+
 `z` measures sampling deviation from that target.
 
-`gpu-batch` includes a portfolio observation row.
+`gpu-reference` forces the generic portfolio kernel.
+`gpu-batch` uses the optimized European kernel, including a portfolio row.
+
 `gpu-batch-marginals` and `gpu-individual` compare the same marginal
 workload. Their portfolio fields are NaN because covariance is not
 recovered from marginal SEs.
@@ -126,10 +146,44 @@ at any step count.
 
 Compare using SEs and repeat across independent seeds as needed.
 
+## Metric filters
+
+```bash
+./build.sh risk 1000000 8 7 304 fd-gamma
+./build.sh risk 1000000 8 7 304 fd-vega
+```
+
+Available names are:
+
+- `all`
+- `price`
+- `fd-delta`
+- `fd-gamma`
+- `fd-vega`
+- `pathwise-delta`
+- `pathwise-vega`
+- `lr-delta`
+
+## Full validation
+
+```bash
+bash scripts/validate.sh --sanitizers --benchmark
+bash scripts/validate.sh --cpu --benchmark
+```
+
+The runner builds with tests enabled, runs the suite, optionally runs all
+four Compute Sanitizer tools, and checks benchmark fields and z-scores.
+
+Logs go to a timestamped validation directory.
+
+Missing sanitizer tools cause a clear failure rather than a silent skip.
+See [Validation](validation.md).
+
 ## Diagnostics and profiling
 
 ```bash
 compute-sanitizer --tool memcheck ./build-cuda126/test_risk_gpu
+compute-sanitizer --tool initcheck ./build-cuda126/test_risk_gpu
 compute-sanitizer --tool racecheck ./build-cuda126/test_risk_gpu
 compute-sanitizer --tool synccheck ./build-cuda126/test_risk_gpu
 
@@ -137,10 +191,12 @@ nsys profile --trace=cuda --output=risk \
   ./build-cuda126/risk_benchmark 100000 4 1
 
 ncu --set full --launch-count 1 \
-  ./build-cuda126/risk_benchmark 100000 4 1
+  --kernel-name 'regex:.*european_risk_kernel.*' \
+  ./build-cuda126/risk_benchmark 10000 4 1 304 fd-gamma
 ```
 
 Use ordinary runs for timing.
+
 Inspect spills, achieved occupancy, memory traffic, and compute utilization.
 
 A roofline study needs measured FLOPs and bytes plus appropriate device

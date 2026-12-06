@@ -72,14 +72,17 @@ Their standard errors describe uncertainty in the stencil expectation,
 not the exact derivative.
 
 Small bumps increase cancellation and may increase variance, especially
-for gamma and discontinuous payoffs. Sweep bumps and sample sizes.
+for gamma and discontinuous payoffs.
+
+Sweep bumps and sample sizes.
 
 Barrier differences target the specified discrete or continuous contract.
 A bump can change an initial breach or monitoring decision.
 
 For a controlled Asian, every bumped scenario uses its own analytical
-geometric expectation. Freezing it would differentiate a different
-estimator.
+geometric expectation.
+
+Freezing it would differentiate a different estimator.
 
 ## Pathwise derivatives
 
@@ -101,6 +104,7 @@ Under a nondegenerate continuous distribution, the exact strike event
 has probability zero.
 
 For an arithmetic Asian, average spot tangents at fixing dates.
+
 For a geometric Asian, differentiate the average log spot and multiply
 by the geometric average.
 
@@ -112,6 +116,7 @@ payoff and adds the analytical derivative of its expectation.
 
 Naively differentiating a call slope again gives zero almost everywhere
 and misses gamma's strike-boundary contribution.
+
 Gamma therefore uses finite differences here.
 
 Ordinary pathwise rules are not applied to barrier indicators.
@@ -127,6 +132,7 @@ $$
 Multiply the discounted payoff by this score.
 
 Antithetic legs use opposite scores as well as opposite shocks.
+
 The score method does not pathwise-differentiate the payoff.
 
 Its variance differs from a pathwise estimator's variance.
@@ -152,7 +158,9 @@ Opposite quantities in identical contracts cancel value and uncertainty.
 Identical positive positions scale both together.
 
 Aggregation requires Europeans with identical spot, rate, volatility,
-and maturity. Strikes, call/put type, and quantities may differ.
+and maturity.
+
+Strikes, call/put type, and quantities may differ.
 
 Delta/gamma describe a common spot shift.
 Vega describes a common volatility shift.
@@ -160,11 +168,23 @@ Vega describes a common volatility shift.
 Multi-underlying correlation and heterogeneous-maturity portfolio
 dynamics are not modeled.
 
-Batching uses one GPU launch with separate item rows.
-It does not yet share evolved terminal states.
-The portfolio row adds simulation work.
+## Optimized European path
 
-Compare matched marginal workloads when measuring launch batching alone.
+Compatible European portfolio rows share terminal and bumped scenarios
+within each observation.
+
+The metric is selected at compile time for these kernels.
+
+Marginal rows remain separate simulations.
+Mixed-model/product batches use the generic implementation.
+
+The portfolio row still adds work, but avoids repeating the underlying
+calculation for each strike.
+
+Optimized and reference results should agree within floating-point
+tolerance at fixed geometry; identical bits are not required.
+
+Use `optimize=false` to force the reference implementation.
 
 ## Example
 
@@ -178,6 +198,7 @@ c.option = {
 
 qmc::MCConfig cfg;
 cfg.antithetic = true;
+cfg.blocks = 304;
 
 qmc::Evaluation request{
     qmc::Metric::FDGamma,
@@ -188,13 +209,29 @@ qmc::Evaluation request{
 auto cpu = qmc::risk_cpu(c, cfg, request, 4);
 
 qmc::RiskWorkspace gpu;
-auto device = gpu.estimate(c, cfg, request);
+
+auto optimized = gpu.estimate(
+    c,
+    cfg,
+    request,
+    true
+);
+
+auto reference = gpu.estimate(
+    c,
+    cfg,
+    request,
+    false
+);
 ```
 
 Check `ok` before reading an estimate.
 
 Batch calls accept up to 256 positions.
 Risk supports block sizes 32..256 and double precision.
+
+Fix a nonzero block count when comparing optimized and reference results.
+Automatic occupancy can change RNG assignment.
 
 The path budget counts base path legs.
 Finite differences evolve several scenarios per observation.
