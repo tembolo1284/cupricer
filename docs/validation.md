@@ -184,6 +184,58 @@ Validation directories, root CSV output files and downloaded Debian
 packages are ignored. Keep run output outside source commits. CSV test fixtures
 can still be committed deliberately in a test-data directory.
 
-Ignore rules do not remove files already tracked by Git. The housekeeping commit
-removes those tracked artifacts from the current tree while preserving local
-copies and ordinary history.
+The harness intentionally creates local validation directories. An ignored
+output directory on disk is not evidence that it is tracked or pushed.
+Check the index separately:
+
+```bash
+git ls-files -- \
+  ':(glob)validation-*/**' \
+  ':(glob)**/*.deb' \
+  ':(glob)**/*.deb.*' \
+  ':(top,glob)*.csv'
+```
+
+No output means those patterns match no currently tracked files. A successful
+run's logs should remain available locally without entering source commits.
+Generated outputs are excluded from version control. They may remain locally
+for inspection. Ignore rules do not remove previously tracked files; if the
+index lists generated artifacts, remove them from tracking with `git rm --cached`.
+
+## Phase 6 study checks
+
+The study unit tests verify known-sample across-run statistics, conditional-variance
+subtraction, invalid result rejection, nested schedules and exact physical-date
+alignment. CTest runs a quick CPU study and, for CUDA builds, a quick comparison
+of CPU/GPU valuation on matched policies. If Python 3 is available, the integration
+checks parse all CSVs, independently recompute summaries and verify stream
+allocation, metadata consistency and rejected CLI requests. Without Python, these
+entries perform execution smoke checks.
+
+```bash
+./build.sh test -R Study
+./build.sh --cpu test -R Study
+./build.sh study quick both atm-put 4
+```
+
+The complete Phase 6 CTest suite and quick CPU/GPU studies across all preset
+cases passed on the target CUDA 12.6 setup. CPU tests and the full ATM-put CPU
+profile also passed locally, including address and undefined-behavior checks
+with the leak-detection limitation described above. A separate complete build
+compiled and linked with NVCC 13.0/GCC 14.
+
+These checks do not establish convergence of every configuration or certify
+policy optimality. Full GPU studies remain a separate numerical experiment.
+See [Convergence](convergence.md) for fresh-seed confirmation and the distinction
+between conditional SE, training variation and policy bias.
+No American obstacle-PDE reference is included in Phase 6.
+
+## Bound terminology
+
+A fitted admissible policy's expected payoff is a lower bound on the optimal
+Bermudan value. A finite simulated price is an estimate of that expectation,
+not a deterministic bound. Conditional SE and policy/tree differences do not
+provide a certified price sandwich. The current implementation supplies no dual
+upper bound. Future bound reporting must validate the martingale construction,
+sampling design and endpoint uncertainty; see
+[Early exercise](early_exercise.md#optional-future-primal-dual-bounds).

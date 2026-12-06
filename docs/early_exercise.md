@@ -155,6 +155,37 @@ the optimal Bermudan value. A finite MC estimate can exceed that value through
 sampling noise. A discretized tree is also not an exact upper bound. The policy
 estimate is not a certified interval for the optimal option value.
 
+## Optional future primal-dual bounds
+
+For a fixed admissible policy pi, let L(pi) be its expected discounted payoff.
+For the same exercise dates, L(pi) <= V*, the optimal Bermudan value. The finite
+MC price estimates L(pi); its realized value is not a guaranteed lower bound.
+
+For an integrable martingale M with M0=0 in the pricing filtration, a dual
+quantity is
+
+$$
+U(M)=E\left[\max_{t\in\mathcal T}
+\{e^{-rt}g(S_t)-M_t\}\right],
+\qquad L(pi)\le V^*\le U(M).
+$$
+
+Rogers' martingale duality and Andersen-Broadie's primal-dual simulation provide
+established approaches to these bounds. A future implementation could reuse the
+fitted policy, but fitted continuation values alone do not establish the required
+martingale property. Conditional-expectation estimation needs a validated
+construction, potentially with nested simulation and additional computational cost.
+
+The expectations form a sandwich; finite MC endpoints need statistical uncertainty
+before claiming a confidence bracket. A discrete-date dual addresses that Bermudan
+contract, not the entire gap to continuous American exercise. The tree is a useful
+numerical reference, not a certified dual upper bound.
+
+Dual bounds are not implemented here. A later implementation should validate its
+martingale construction, outer/inner sampling, endpoint uncertainty and gap
+against known cases before exposing a bound-reporting API. Phase 6 retains the
+convergence studies; Phase 7 retains the independent obstacle-PDE reference.
+
 ## Antithetics and standard errors
 
 Valuation optionally uses two paths with shocks Z and -Z. The legs can exercise
@@ -246,13 +277,17 @@ regularity conditions. Retrained finite-sample policies need not improve
 monotonically when dates are added. Separate exercise-grid, training and valuation
 studies before claiming American accuracy.
 
-Useful next steps include a repeated-seed convergence study, richer policy
-features, confidence assessment across training runs, and an independent
-obstacle-PDE reference. A future GPU training stage must retain stable regression
-and independent policy valuation.
+Phase 6 [convergence studies](convergence.md) now automate repeated-seed,
+training-size, basis-degree, exercise-date and aligned-tree experiments. Use their
+conditional and across-run uncertainty diagnostics before selecting defaults.
+Phase 7 will add the independent American obstacle-PDE reference. Richer policy
+features, dual bounds and GPU training remain future work; they must retain
+independent policy valuation.
 
 ## References
 
 - [Longstaff and Schwartz (2001), Valuing American Options by Simulation](https://doi.org/10.1093/rfs/14.1.113)
 - [Author paper copy](https://people.math.ethz.ch/~hjfurrer/teaching/LongstaffSchwartzAmericanOptionsLeastSquareMonteCarlo.pdf)
+- [Andersen and Broadie (2004), Primal-Dual Simulation](https://www.columbia.edu/~mnb2/broadie/Assets/primal_dual_ms_2004.pdf)
+- [Rogers (2002), Monte Carlo Valuation of American Options](https://doi.org/10.1111/1467-9965.02010)
 - [Cox, Ross and Rubinstein (1979), Option Pricing: A Simplified Approach](https://doi.org/10.1016/0304-405X(79)90015-1)

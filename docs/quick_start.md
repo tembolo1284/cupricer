@@ -52,11 +52,13 @@ Use Release for timings.
 | `benchmark [args]` | Run Phase 3 path benchmarks |
 | `risk [args]` | Run Phase 4 Greeks/portfolio benchmarks |
 | `bermudan [args]` | Train a policy, value it, and print tree references |
+| `study [args]` | Run exercise-policy convergence studies |
 | `clean` | Clean outputs while retaining cache/dependencies |
 | `help` | Print options and environment overrides |
 
-Run targets are `demo`, `pricer`, `benchmark`, `reductions`, `risk`, and `bermudan`.
-CPU-only builds provide `benchmark`, `risk`, and `bermudan`.
+Run targets are `demo`, `pricer`, `benchmark`, `reductions`, `risk`, `bermudan`,
+and `study`.
+CPU-only builds provide `benchmark`, `risk`, `bermudan`, and `study`.
 
 ```bash
 ./build.sh build && ./build.sh test && ./build.sh run
@@ -199,3 +201,32 @@ one policy and does not cover policy approximation, training uncertainty, or tre
 error. Do not interpret a policy/tree difference as a pure sampling z-score.
 
 See [Early exercise](early_exercise.md) for custom schedules and API examples.
+
+## Exercise-policy convergence studies
+
+```bash
+./build.sh study quick both atm-put 4
+./build.sh --cpu study quick cpu all 4
+./build.sh study full both atm-put 4
+./build.sh run study --help
+```
+
+Defaults are a quick CPU ATM-put study. Arguments are profile, backend, case,
+workers, optional seed base and optional new output directory. CPU-only builds
+accept the CPU backend. GPU requests use visible device zero.
+
+Each run writes policies.csv, summary.csv, trees.csv and run.txt into a new
+exercise-study directory. Completed runs contain `status=complete` in run.txt.
+Existing output directories are rejected. The full/all experiment is substantial.
+
+For fresh follow-up streams and a named output directory:
+
+```bash
+./build.sh study full both atm-put 4 90000000 exercise-study-holdout
+```
+
+These are numerical studies with diagnostic timings, not a warmed speed benchmark.
+The default seed pairs are reused across configurations, so duplicate configurations
+must not be pooled as independent evidence. See [Convergence](convergence.md) for
+profiles, physical exercise dates, output columns and uncertainty interpretation.
+The American obstacle-PDE implementation is reserved for Phase 7.

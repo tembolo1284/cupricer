@@ -40,6 +40,8 @@ Phase 2/3 retain their previous limits up to 1024.
 | `detail/bermudan_sample.hpp` | Shared forward policy decisions and cash flows |
 | `bermudan.cu` | Observation-indexed CUDA policy valuation |
 | `bermudan_demo.cpp` | Independent valuation and aligned tree refinement |
+| `benchmarks/exercise_study.cpp` | Repeated-policy experiments and CSV output |
+| `detail/exercise_study.hpp` | Study profiles, aligned schedules and summary statistics |
 | `risk_benchmark.cpp` | Estimators, bump sweeps, batch/individual timing |
 
 `qmc_cpu` contains analytics and CPU implementations.
@@ -170,7 +172,7 @@ The script pins CUDA 12.6 without changing system-wide links.
 CPU/system profiles and debug builds use separate directories.
 
 Build includes configuration.
-Run, test, benchmark, risk, and bermudan use existing outputs.
+Run, test, benchmark, risk, bermudan, and study use existing outputs.
 Clean preserves the CMake cache.
 
 ## Early-exercise data flow
@@ -219,3 +221,21 @@ or CUDA training matrix in this phase.
 The tree uses O(N) storage and O(N squared) backward work. It is a separate CPU
 algorithm with its own validation and zero-volatility/expiry handling. Keep
 exercise dates aligned when refining N for the same Bermudan contract.
+
+## Phase 6 experiment runner
+
+`exercise_study` orchestrates existing tree, training and valuation APIs. It adds
+no CUDA kernel and does not change pricing defaults. CPU/GPU comparisons train
+once per replica and share the frozen policy. Fixed replica seed pairs are reused
+across configurations, so comparisons are correlated and repeated baseline rows
+must not be pooled as independent evidence.
+
+The runner separates aligned tree refinement from exercise-date refinement and
+writes policy rows, across-replica summaries, tree references and run metadata to
+a fresh directory. It marks completion only after CSV files close successfully.
+See [Convergence](convergence.md) for schedules, variance diagnostics and timing
+limits. The American obstacle-PDE reference is reserved for Phase 7.
+
+The Phase 6 target CUDA 12.6 CTest suite and quick CPU/GPU studies across all
+preset cases passed. Full convergence experiments remain distinct from these
+execution checks and from the future obstacle-PDE validation.
