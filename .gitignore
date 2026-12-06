@@ -75,3 +75,10 @@ validation-*/
 /*.csv
 *.deb
 *.deb.*
+
+# Generated exercise-convergence runs
+exercise-study-*/
+
+# Python test caches
+__pycache__/
+*.pyc

@@ -23,6 +23,7 @@ Commands:
   benchmark [ARGS...]       Run the path benchmark; does not build
   risk [ARGS...]            Run the Greeks/portfolio benchmark; does not build
   bermudan [ARGS...]        Run the early-exercise demo; does not build
+  study [ARGS...]           Run exercise convergence studies; does not build
   clean                     Clean outputs, retaining CMake configuration
   help                      Show this help
 
@@ -32,6 +33,7 @@ Run targets:
   benchmark    path_benchmark (default for CPU)
   risk         risk_benchmark
   bermudan     bermudan_demo (CPU and CUDA)
+  study        exercise_study (CPU and CUDA)
   reductions   mc_benchmark
 
 Examples:
@@ -40,6 +42,7 @@ Examples:
   ./build.sh run
   ./build.sh risk 100000 4 5
   ./build.sh bermudan 65536 262144 4
+  ./build.sh study quick both atm-put 4
   ./build.sh --cpu build
   ./build.sh --cpu test -R RiskCPU
   ./build.sh --cpu risk 100000 8 5
@@ -170,14 +173,16 @@ run_target() {
         reductions) executable=mc_benchmark ;;
         risk) executable=risk_benchmark ;;
         bermudan) executable=bermudan_demo ;;
+        study) executable=exercise_study ;;
         *) fail "Unknown run target: $target" ;;
     esac
 
     if [[ "$PROFILE" == cpu &&
           "$target" != benchmark &&
           "$target" != risk &&
-          "$target" != bermudan ]]; then
-        fail "CPU-only mode provides benchmark, risk, and bermudan targets."
+          "$target" != bermudan &&
+          "$target" != study ]]; then
+        fail "CPU-only mode provides benchmark, risk, bermudan, and study targets."
     fi
 
     [[ -x "$BUILD_DIR/$executable" ]] ||
@@ -233,6 +238,9 @@ case "$COMMAND" in
         ;;
     bermudan)
         run_target bermudan "$@"
+        ;;
+    study)
+        run_target study "$@"
         ;;
     test)
         need ctest

@@ -20,6 +20,8 @@ C++20/CUDA Monte Carlo pricing and risk under constant-parameter GBM.
 - CRR reference trees for European, Bermudan, and American vanilla options.
 - Longstaff-Schwartz Bermudan policies fitted with scaled Householder QR.
 - Independent CPU and CUDA valuation of frozen exercise policies.
+- Exercise-policy studies across training sizes, degrees, seeds and nested dates,
+  with aligned tree refinement and separate conditional/across-run diagnostics.
 
 The path/risk engines use double precision. Phase 2 retains float payoff
 arithmetic with double statistics, its serial `std::mt19937_64` baseline,
@@ -39,12 +41,13 @@ chmod +x build.sh
 ./build.sh run
 ./build.sh risk 100000 4 5
 ./build.sh bermudan 65536 262144 4
+./build.sh study quick both atm-put 4
 ```
 
 The default is the validated CUDA 12.6/GCC 11/Ada profile.
 Use `--cpu` before the command for CPU-only builds.
 
-Run, test, benchmark, risk, and bermudan do not rebuild automatically.
+Run, test, benchmark, risk, bermudan, and study do not rebuild automatically.
 
 Phases 4 and 5 passed the target CUDA 12.6 test suite and all four Compute
 Sanitizer tools on the optimized risk and Bermudan GPU suites. The risk benchmark
@@ -62,6 +65,7 @@ CTest lists the current tests without a count embedded in documentation.
 - [Financial mathematics](docs/financial_math.md): products and estimators.
 - [Greeks](docs/greeks.md): derivatives, bump bias, covariance, and examples.
 - [Early exercise](docs/early_exercise.md): trees, regression, independent valuation, limitations.
+- [Convergence](docs/convergence.md): exercise studies, outputs, uncertainty and seed allocation.
 - [Validation](docs/validation.md): reference checks, sanitizers, and performance acceptance.
 
 ## Dependencies
@@ -90,15 +94,19 @@ cuRAND, CUB, and Thrust come from the selected CUDA Toolkit.
 5. Vanilla Bermudan calls/puts via Longstaff-Schwartz. Implemented: scaled
    polynomial QR, independent valuation, multicore CPU and CUDA policy evaluation,
    and independent CRR references. Target CUDA 12.6 tests and sanitizer checks pass.
-6. Expanded American exercise-grid and training convergence studies,
-   policy-quality diagnostics, and PDE validation. The CRR reference already
-   supports American exercise; MC approximates it through Bermudan dates.
-   Preserve the planned Crank-Nicolson fork with cuSPARSE tridiagonal
-   solves or cyclic reduction and the obstacle treatment needed
-   for American exercise.
-7. Later: randomized Sobol, Heston, continuous lookbacks, richer exotics,
-   and a validated custom Philox implementation replacing the
-   reference generators.
+6. Exercise-policy convergence studies. Implemented: CPU/GPU valuation of matched
+   policies, training-size and basis sweeps, independent replicas, nested exercise
+   schedules, and aligned tree refinement. CPU checks pass locally; target GPU
+   study execution remains to be checked.
+7. American obstacle-PDE reference. Planned: Crank-Nicolson with cuSPARSE
+   tridiagonal solves or cyclic reduction, obstacle treatment and convergence
+   checks against trees and independent policy valuation.
+8. Optional primal-dual bounds using a validated martingale construction and
+   independent policy valuation. Not implemented; tree differences are not dual
+   gaps and finite MC endpoints require statistical uncertainty.
+9. Later: randomized Sobol, Heston, continuous lookbacks, richer exotics,
+   early-exercise Greeks and a validated custom Philox implementation replacing
+   the reference generators.
 
 Input errors return result errors; CUDA runtime failures currently abort.
 
