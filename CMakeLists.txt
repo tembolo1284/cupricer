@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(cuda_mc_pricer VERSION 0.6.0 LANGUAGES CXX)
+project(cuda_mc_pricer VERSION 0.6.1 LANGUAGES CXX)
 
 option(QMC_ENABLE_CUDA "Build CUDA pricing and benchmarks" ON)
 
@@ -85,13 +85,18 @@ if(QMC_ENABLE_CUDA)
 
   target_compile_options(qmc PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)
   option(QMC_CUDA_RESOURCE_REPORT "Print CUDA kernel resource usage" OFF)
+
   if(QMC_CUDA_RESOURCE_REPORT)
     target_compile_options(qmc PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--resource-usage>)
   endif()
+
   target_link_libraries(qmc
     PUBLIC qmc_cpu CUDA::cudart CUDA::curand
     PRIVATE qmc_flags
   )
+
+  add_executable(timing_probe benchmarks/timing_probe.cpp)
+  target_link_libraries(timing_probe PRIVATE qmc qmc_flags)
 
   target_link_libraries(exercise_study PRIVATE qmc)
   target_compile_definitions(exercise_study PRIVATE QMC_WITH_CUDA=1)
@@ -129,25 +134,45 @@ if(BUILD_TESTING)
 
   include(GoogleTest)
 
+  add_executable(test_timing_probe tests/test_timing_probe.cpp)
+  target_link_libraries(test_timing_probe
+    PRIVATE qmc_cpu qmc_flags GTest::gtest_main
+  )
+  gtest_discover_tests(test_timing_probe)
+
   add_executable(test_exercise_study tests/test_exercise_study.cpp)
-  target_link_libraries(test_exercise_study PRIVATE qmc_cpu qmc_flags GTest::gtest_main)
+  target_link_libraries(test_exercise_study
+    PRIVATE qmc_cpu qmc_flags GTest::gtest_main
+  )
   gtest_discover_tests(test_exercise_study)
+
   find_package(Python3 QUIET COMPONENTS Interpreter)
+
   if(Python3_Interpreter_FOUND)
     add_test(NAME ExerciseStudy.SmokeCPU
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_exercise_study.py
-      $<TARGET_FILE:exercise_study> cpu)
+      COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_exercise_study.py
+      $<TARGET_FILE:exercise_study> cpu
+    )
   else()
-    add_test(NAME ExerciseStudy.SmokeCPU COMMAND exercise_study quick cpu atm-put 2)
+    add_test(NAME ExerciseStudy.SmokeCPU
+      COMMAND exercise_study quick cpu atm-put 2
+    )
   endif()
 
   add_executable(test_bermudan_cpu tests/test_bermudan_cpu.cpp)
-  target_link_libraries(test_bermudan_cpu PRIVATE qmc_cpu qmc_flags GTest::gtest_main)
+  target_link_libraries(test_bermudan_cpu
+    PRIVATE qmc_cpu qmc_flags GTest::gtest_main
+  )
   gtest_discover_tests(test_bermudan_cpu)
 
   add_executable(test_european_risk tests/test_european_risk.cpp)
-  target_include_directories(test_european_risk SYSTEM PRIVATE ${random123_SOURCE_DIR}/include)
-  target_link_libraries(test_european_risk PRIVATE qmc_cpu qmc_flags GTest::gtest_main)
+  target_include_directories(test_european_risk SYSTEM
+    PRIVATE ${random123_SOURCE_DIR}/include
+  )
+  target_link_libraries(test_european_risk
+    PRIVATE qmc_cpu qmc_flags GTest::gtest_main
+  )
   gtest_discover_tests(test_european_risk)
 
   add_executable(test_risk_cpu tests/test_risk_cpu.cpp)
@@ -164,15 +189,33 @@ if(BUILD_TESTING)
 
   if(QMC_ENABLE_CUDA)
     if(Python3_Interpreter_FOUND)
-      add_test(NAME ExerciseStudy.SmokeGPU
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_exercise_study.py
-        $<TARGET_FILE:exercise_study> both)
+      add_test(NAME TimingProbe.SmokeGPU
+        COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_timing_probe.py
+        $<TARGET_FILE:timing_probe>
+      )
     else()
-      add_test(NAME ExerciseStudy.SmokeGPU COMMAND exercise_study quick both atm-put 2)
+      add_test(NAME TimingProbe.SmokeGPU
+        COMMAND timing_probe 1024 2 1 128
+      )
+    endif()
+
+    if(Python3_Interpreter_FOUND)
+      add_test(NAME ExerciseStudy.SmokeGPU
+        COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_exercise_study.py
+        $<TARGET_FILE:exercise_study> both
+      )
+    else()
+      add_test(NAME ExerciseStudy.SmokeGPU
+        COMMAND exercise_study quick both atm-put 2
+      )
     endif()
 
     add_executable(test_bermudan_gpu tests/test_bermudan_gpu.cpp)
-    target_link_libraries(test_bermudan_gpu PRIVATE qmc qmc_flags GTest::gtest_main)
+    target_link_libraries(test_bermudan_gpu
+      PRIVATE qmc qmc_flags GTest::gtest_main
+    )
     gtest_discover_tests(test_bermudan_gpu)
 
     add_executable(test_european
@@ -184,7 +227,10 @@ if(BUILD_TESTING)
     )
     gtest_discover_tests(test_european)
 
-    add_executable(test_risk_gpu tests/test_risk_gpu.cpp tests/test_risk_optimized_gpu.cpp)
+    add_executable(test_risk_gpu
+      tests/test_risk_gpu.cpp
+      tests/test_risk_optimized_gpu.cpp
+    )
     target_link_libraries(test_risk_gpu
       PRIVATE qmc qmc_flags GTest::gtest_main
     )

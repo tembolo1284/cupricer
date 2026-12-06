@@ -17,6 +17,7 @@ C++20/CUDA Monte Carlo pricing and risk under constant-parameter GBM.
 - Batched estimates and covariance-aware risk for a single-model European book.
 - Metric-specialized European GPU kernels that share scenarios within a portfolio.
 - Retained reference kernels, differential tests, and a validation runner.
+- A frozen-policy timing probe comparing CUDA events and multiple host clocks.
 - CRR reference trees for European, Bermudan, and American vanilla options.
 - Longstaff-Schwartz Bermudan policies fitted with scaled Householder QR.
 - Independent CPU and CUDA valuation of frozen exercise policies.
@@ -42,12 +43,13 @@ chmod +x build.sh
 ./build.sh risk 100000 4 5
 ./build.sh bermudan 65536 262144 4
 ./build.sh study quick both atm-put 4
+./build.sh timing 262144 20 3 128
 ```
 
 The default is the validated CUDA 12.6/GCC 11/Ada profile.
 Use `--cpu` before the command for CPU-only builds.
 
-Run, test, benchmark, risk, bermudan, and study do not rebuild automatically.
+Run, test, benchmark, risk, bermudan, study, and timing do not rebuild automatically.
 
 Phases 4 and 5 passed the target CUDA 12.6 test suite and all four Compute
 Sanitizer tools on the optimized risk and Bermudan GPU suites. The risk benchmark
@@ -66,6 +68,7 @@ CTest lists the current tests without a count embedded in documentation.
 - [Greeks](docs/greeks.md): derivatives, bump bias, covariance, and examples.
 - [Early exercise](docs/early_exercise.md): trees, regression, independent valuation, limitations.
 - [Convergence](docs/convergence.md): exercise studies, outputs, uncertainty and seed allocation.
+- [Timing diagnostics](docs/timing.md): warmup, frozen policies, clock checks and telemetry.
 - [Validation](docs/validation.md): reference checks, sanitizers, and performance acceptance.
 
 ## Dependencies
@@ -96,8 +99,9 @@ cuRAND, CUB, and Thrust come from the selected CUDA Toolkit.
    and independent CRR references. Target CUDA 12.6 tests and sanitizer checks pass.
 6. Exercise-policy convergence studies. Implemented: CPU/GPU valuation of matched
    policies, training-size and basis sweeps, independent replicas, nested exercise
-   schedules, and aligned tree refinement. CPU checks pass locally; target GPU
-   study execution remains to be checked.
+   schedules, and aligned tree refinement. Target tests and quick CPU/GPU studies
+   passed. Full ATM-put runs support the numerical comparisons; their timing
+   anomalies motivate the separate diagnostic probe, pending target execution.
 7. American obstacle-PDE reference. Planned: Crank-Nicolson with cuSPARSE
    tridiagonal solves or cyclic reduction, obstacle treatment and convergence
    checks against trees and independent policy valuation.

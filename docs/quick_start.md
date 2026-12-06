@@ -53,11 +53,12 @@ Use Release for timings.
 | `risk [args]` | Run Phase 4 Greeks/portfolio benchmarks |
 | `bermudan [args]` | Train a policy, value it, and print tree references |
 | `study [args]` | Run exercise-policy convergence studies |
+| `timing [args]` | Run GPU clock diagnostics |
 | `clean` | Clean outputs while retaining cache/dependencies |
 | `help` | Print options and environment overrides |
 
 Run targets are `demo`, `pricer`, `benchmark`, `reductions`, `risk`, `bermudan`,
-and `study`.
+`study`, and `timing` (CUDA only).
 CPU-only builds provide `benchmark`, `risk`, `bermudan`, and `study`.
 
 ```bash
@@ -230,3 +231,22 @@ The default seed pairs are reused across configurations, so duplicate configurat
 must not be pooled as independent evidence. See [Convergence](convergence.md) for
 profiles, physical exercise dates, output columns and uncertainty interpretation.
 The American obstacle-PDE implementation is reserved for Phase 7.
+
+## GPU timing diagnostics
+
+```bash
+./build.sh build -DBUILD_TESTING=ON
+./build.sh test -R Timing
+./build.sh timing 262144 20 3 128
+```
+
+Arguments are payoff count, measurement rounds, warmup calls per policy, blocks,
+and an optional new output directory. Zero blocks selects automatic sizing.
+The executable is available only in CUDA builds. Host helper tests also run in
+CPU-only builds.
+
+The probe reuses frozen policies at eight and 64 exercise intervals. It compares
+the existing reported times with wrapper host clocks and optional outer CUDA
+events. Timing flags are recorded without clamping measurements or failing the
+probe solely because clocks disagree. See [Timing diagnostics](timing.md) for
+modes, output files, calibration and optional telemetry.

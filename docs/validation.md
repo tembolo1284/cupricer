@@ -239,3 +239,22 @@ provide a certified price sandwich. The current implementation supplies no dual
 upper bound. Future bound reporting must validate the martingale construction,
 sampling design and endpoint uncertainty; see
 [Early exercise](early_exercise.md#optional-future-primal-dual-bounds).
+
+## Timing-probe checks
+
+```bash
+./build.sh test -R Timing
+./build.sh timing 262144 20 3 128
+```
+
+CPU tests verify clock-delta arithmetic and timing summaries. The CUDA smoke test
+runs warmed, fixed-seed valuations and, when Python is available, independently
+checks the output structure and statistics. It deliberately permits timing-order
+discrepancies: the probe records them as diagnostic evidence. Price/SE repetition
+failures still cause a nonzero probe exit status.
+
+This follow-up does not modify the pricing kernel or replace a reported timer.
+Its target GPU execution remains to be checked. Host tests and compile/link checks
+are separate from that execution. See [Timing diagnostics](timing.md) for the
+five output files and the interpretation of completion versus clock agreement.
+The Phase 7 obstacle-PDE implementation has not started.

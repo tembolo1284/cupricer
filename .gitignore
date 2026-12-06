@@ -23,7 +23,6 @@
 *.dll
 *.so.*
 
-
 # Fortran module files
 *.mod
 *.smod
@@ -82,3 +81,6 @@ exercise-study-*/
 # Python test caches
 __pycache__/
 *.pyc
+
+# Generated timing diagnostics
+timing-probe-*/

@@ -24,6 +24,7 @@ Commands:
   risk [ARGS...]            Run the Greeks/portfolio benchmark; does not build
   bermudan [ARGS...]        Run the early-exercise demo; does not build
   study [ARGS...]           Run exercise convergence studies; does not build
+  timing [ARGS...]          Run GPU clock diagnostics; does not build
   clean                     Clean outputs, retaining CMake configuration
   help                      Show this help
 
@@ -34,6 +35,7 @@ Run targets:
   risk         risk_benchmark
   bermudan     bermudan_demo (CPU and CUDA)
   study        exercise_study (CPU and CUDA)
+  timing       timing_probe (CUDA only)
   reductions   mc_benchmark
 
 Examples:
@@ -43,6 +45,7 @@ Examples:
   ./build.sh risk 100000 4 5
   ./build.sh bermudan 65536 262144 4
   ./build.sh study quick both atm-put 4
+  ./build.sh timing 262144 20 3 128
   ./build.sh --cpu build
   ./build.sh --cpu test -R RiskCPU
   ./build.sh --cpu risk 100000 8 5
@@ -174,6 +177,7 @@ run_target() {
         risk) executable=risk_benchmark ;;
         bermudan) executable=bermudan_demo ;;
         study) executable=exercise_study ;;
+        timing) executable=timing_probe ;;
         *) fail "Unknown run target: $target" ;;
     esac
 
@@ -241,6 +245,9 @@ case "$COMMAND" in
         ;;
     study)
         run_target study "$@"
+        ;;
+    timing)
+        run_target timing "$@"
         ;;
     test)
         need ctest
