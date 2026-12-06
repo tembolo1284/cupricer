@@ -72,3 +72,11 @@ Testing/
 
 # Local validation artifacts
 validation-*/
+
+# Local benchmark output
+/benchmark-*.csv
+/risk-*.csv
+
+# Downloaded Debian packages
+*.deb
+*.deb.*
