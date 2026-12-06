@@ -33,7 +33,11 @@ struct AnalyticGreeks {
 };
 
 AnalyticGreeks european_greeks(const OptionSpec&);
-AnalyticGreeks geometric_asian_greeks(const OptionSpec&, unsigned steps);
+
+AnalyticGreeks geometric_asian_greeks(
+    const OptionSpec&,
+    unsigned steps
+);
 
 struct Estimate {
     double value{};
@@ -101,13 +105,15 @@ public:
         std::span<const Position>,
         const MCConfig&,
         const Evaluation&,
-        bool aggregate = false
+        bool aggregate = false,
+        bool optimize = true
     );
 
     RiskResult estimate(
         const Contract&,
         const MCConfig&,
-        const Evaluation&
+        const Evaluation&,
+        bool optimize = true
     );
 
 private:

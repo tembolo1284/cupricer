@@ -20,7 +20,9 @@ int main(int argc, char** argv) {
             const auto value = std::stoul(text, &used);
 
             if (used != text.size() || value > 16'000'000) {
-                throw std::invalid_argument("invalid argument");
+                throw std::invalid_argument(
+                    "invalid argument"
+                );
             }
 
             return static_cast<unsigned>(value);
@@ -33,7 +35,9 @@ int main(int argc, char** argv) {
         const unsigned workers = arg(2, 4);
         const unsigned repeats = arg(3, 5);
 
-        if (argc > 4 ||
+        cfg.blocks = arg(4, 0);
+
+        if (argc > 6 ||
             cfg.n_paths < 4 ||
             cfg.n_paths % 2 ||
             workers > 1024 ||
@@ -41,11 +45,32 @@ int main(int argc, char** argv) {
             repeats > 100) {
             throw std::invalid_argument(
                 "usage: risk_benchmark "
-                "[even paths] [workers: 0=auto] [repeats]"
+                "[even paths] "
+                "[workers: 0=auto] "
+                "[repeats] "
+                "[blocks: 0=auto] "
+                "[metric: all]"
+            );
+        }
+
+        const std::string selected =
+            argc > 5 ? argv[5] : "all";
+
+        if (selected != "all" &&
+            selected != "price" &&
+            selected != "fd-delta" &&
+            selected != "fd-gamma" &&
+            selected != "fd-vega" &&
+            selected != "pathwise-delta" &&
+            selected != "pathwise-vega" &&
+            selected != "lr-delta") {
+            throw std::invalid_argument(
+                "unknown metric filter"
             );
         }
 
         qmc::Contract c;
+
         c.option = {
             100, 100, .05, .2, 1, qmc::OptionType::Call
         };
@@ -63,27 +88,28 @@ int main(int argc, char** argv) {
 
         std::cout
             << std::setprecision(10)
-            << "metric,spot_bump,vol_bump,backend,portfolio,se,"
-               "analytic_target,z,kernel_ms,total_ms,"
-               "total_ms_times_se_squared\n";
+            << "metric,spot_bump,vol_bump,requested_blocks,"
+               "backend,portfolio,se,analytic_target,z,"
+               "kernel_ms,total_ms,total_ms_times_se_squared\n";
 
         auto oracle = [&](qmc::Evaluation e) {
             double total = 0;
 
-            for (const auto& p : positions) {
-                const auto g =
-                    qmc::european_greeks(p.contract.option);
+            for (const auto& position : positions) {
+                const auto g = qmc::european_greeks(
+                    position.contract.option
+                );
 
-                double x = g.price;
+                double value = g.price;
 
                 if (e.metric == qmc::Metric::PathwiseDelta ||
                     e.metric == qmc::Metric::LRDelta) {
-                    x = g.delta;
+                    value = g.delta;
                 } else if (
                     e.metric == qmc::Metric::PathwiseVega) {
-                    x = g.vega;
+                    value = g.vega;
                 } else if (e.metric != qmc::Metric::Price) {
-                    auto up = p.contract.option;
+                    auto up = position.contract.option;
                     auto down = up;
 
                     const double h =
@@ -99,18 +125,20 @@ int main(int argc, char** argv) {
                         down.spot -= h;
                     }
 
-                    const double a =
+                    const double upper =
                         qmc::european_greeks(up).price;
 
-                    const double b =
+                    const double lower =
                         qmc::european_greeks(down).price;
 
-                    x = e.metric == qmc::Metric::FDGamma
-                        ? (a - 2 * g.price + b) / (h * h)
-                        : (a - b) / (2 * h);
+                    value =
+                        e.metric == qmc::Metric::FDGamma
+                            ? (upper - 2 * g.price + lower) /
+                                (h * h)
+                            : (upper - lower) / (2 * h);
                 }
 
-                total += p.quantity * x;
+                total += position.quantity * value;
             }
 
             return total;
@@ -126,27 +154,29 @@ int main(int argc, char** argv) {
 
             std::vector<double> times;
             std::vector<double> kernels;
-            qmc::BatchResult r;
+            qmc::BatchResult result;
 
             for (unsigned i = 0; i < repeats; ++i) {
-                r = run();
+                result = run();
 
-                if (!r.ok) {
+                if (!result.ok) {
                     throw std::runtime_error(
-                        std::string(qmc::error_message(r.error))
+                        std::string(
+                            qmc::error_message(result.error)
+                        )
                     );
                 }
 
-                times.push_back(r.total_ms);
-                kernels.push_back(r.kernel_ms);
+                times.push_back(result.total_ms);
+                kernels.push_back(result.kernel_ms);
             }
 
-            auto median = [](std::vector<double> x) {
-                std::sort(x.begin(), x.end());
+            auto median = [](std::vector<double> values) {
+                std::sort(values.begin(), values.end());
 
                 return .5 * (
-                    x[(x.size() - 1) / 2] +
-                    x[x.size() / 2]
+                    values[(values.size() - 1) / 2] +
+                    values[values.size() / 2]
                 );
             };
 
@@ -154,24 +184,26 @@ int main(int argc, char** argv) {
             const double truth = oracle(e);
 
             const double z =
-                r.portfolio.std_error > 0
-                    ? (r.portfolio.value - truth) /
-                        r.portfolio.std_error
+                result.portfolio.std_error > 0
+                    ? (result.portfolio.value - truth) /
+                        result.portfolio.std_error
                     : std::nan("");
 
             std::cout
                 << name << ','
                 << e.spot_bump << ','
                 << e.vol_bump << ','
+                << cfg.blocks << ','
                 << backend << ','
-                << r.portfolio.value << ','
-                << r.portfolio.std_error << ','
+                << result.portfolio.value << ','
+                << result.portfolio.std_error << ','
                 << truth << ','
                 << z << ','
                 << median(kernels) << ','
                 << ms << ','
-                << ms * r.portfolio.std_error *
-                    r.portfolio.std_error
+                << ms *
+                    result.portfolio.std_error *
+                    result.portfolio.std_error
                 << '\n';
         };
 
@@ -183,39 +215,79 @@ int main(int argc, char** argv) {
             const char* name,
             qmc::Evaluation e
         ) {
+            if (selected != "all" && selected != name) {
+                return;
+            }
+
             report(name, e, "cpu-serial-batch", [&] {
                 return qmc::risk_batch_cpu(
-                    positions, cfg, e, 1, true
+                    positions,
+                    cfg,
+                    e,
+                    1,
+                    true
                 );
             });
 
             report(name, e, "cpu-parallel-batch", [&] {
                 return qmc::risk_batch_cpu(
-                    positions, cfg, e, workers, true
+                    positions,
+                    cfg,
+                    e,
+                    workers,
+                    true
                 );
             });
 
 #ifdef QMC_WITH_CUDA
+            report(name, e, "gpu-reference", [&] {
+                return gpu.batch(
+                    positions,
+                    cfg,
+                    e,
+                    true,
+                    false
+                );
+            });
+
             report(name, e, "gpu-batch", [&] {
-                return gpu.batch(positions, cfg, e, true);
+                return gpu.batch(
+                    positions,
+                    cfg,
+                    e,
+                    true
+                );
             });
 
             report(name, e, "gpu-batch-marginals", [&] {
-                auto r = gpu.batch(positions, cfg, e, false);
-                r.portfolio = {std::nan(""), std::nan("")};
-                return r;
+                auto result = gpu.batch(
+                    positions,
+                    cfg,
+                    e,
+                    false
+                );
+
+                result.portfolio = {
+                    std::nan(""),
+                    std::nan("")
+                };
+
+                return result;
             });
 
             report(name, e, "gpu-individual", [&] {
                 const auto start =
                     std::chrono::steady_clock::now();
 
-                qmc::BatchResult r;
-                r.ok = true;
+                qmc::BatchResult result;
+                result.ok = true;
 
-                for (const auto& p : positions) {
-                    const auto one =
-                        gpu.estimate(p.contract, cfg, e);
+                for (const auto& position : positions) {
+                    const auto one = gpu.estimate(
+                        position.contract,
+                        cfg,
+                        e
+                    );
 
                     if (!one.ok) {
                         throw std::runtime_error(
@@ -225,30 +297,52 @@ int main(int argc, char** argv) {
                         );
                     }
 
-                    r.kernel_ms += one.kernel_ms;
+                    result.kernel_ms += one.kernel_ms;
                 }
 
-                r.total_ms =
+                result.total_ms =
                     std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - start
                     ).count();
 
                 // Marginal SEs do not determine portfolio covariance.
-                r.portfolio = {std::nan(""), std::nan("")};
+                result.portfolio = {
+                    std::nan(""),
+                    std::nan("")
+                };
 
-                return r;
+                return result;
             });
 #endif
         };
 
         benchmark("price", {});
-        benchmark("pathwise-delta", {qmc::Metric::PathwiseDelta});
-        benchmark("pathwise-vega", {qmc::Metric::PathwiseVega});
-        benchmark("lr-delta", {qmc::Metric::LRDelta});
+
+        benchmark(
+            "pathwise-delta",
+            {qmc::Metric::PathwiseDelta}
+        );
+
+        benchmark(
+            "pathwise-vega",
+            {qmc::Metric::PathwiseVega}
+        );
+
+        benchmark(
+            "lr-delta",
+            {qmc::Metric::LRDelta}
+        );
 
         for (double h : {.25, .5, 1.}) {
-            benchmark("fd-delta", {qmc::Metric::FDDelta, h});
-            benchmark("fd-gamma", {qmc::Metric::FDGamma, h});
+            benchmark(
+                "fd-delta",
+                {qmc::Metric::FDDelta, h}
+            );
+
+            benchmark(
+                "fd-gamma",
+                {qmc::Metric::FDGamma, h}
+            );
         }
 
         for (double h : {.0005, .001, .002}) {
