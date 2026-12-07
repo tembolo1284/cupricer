@@ -37,11 +37,17 @@ CUP_HD inline double sample(const cup_european_v1& o,double z,bool paired) {
             ?o.forward-o.strike:o.strike-o.forward;
         return o.discount*(x>0?x:0);
     }
+
     const double drift=-.5*v*v;
+    if (!finite(v)||!finite(drift))
+        return std::numeric_limits<double>::quiet_NaN();
+
     const double a=o.forward*exp(drift+v*z);
     const double b=paired?o.forward*exp(drift-v*z):a;
+
     if (!finite(a)||!finite(b))
         return std::numeric_limits<double>::quiet_NaN();
+
     const double x=o.option_type==CUP_CALL?a-o.strike:o.strike-a;
     const double y=o.option_type==CUP_CALL?b-o.strike:o.strike-b;
     return o.discount*(.5*(x>0?x:0)+.5*(y>0?y:0));
