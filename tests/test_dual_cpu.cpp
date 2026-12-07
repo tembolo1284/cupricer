@@ -1,3 +1,35 @@
+#include "qmc/dual.hpp"
+#include "qmc/black_scholes.hpp"
+#include "qmc/tree.hpp"
+#include "qmc/detail/dual_sample.hpp"
+#include "qmc/detail/cpu_normal.hpp"
+#include <gtest/gtest.h>
+#include <cmath>
+#include <stdexcept>
+
+namespace {
+qmc::BermudanPolicy fitted(bool european=false) {
+    qmc::BermudanContract c;c.steps=64;
+    c.exercise_steps=european?std::vector<std::uint32_t>{}:
+        std::vector<std::uint32_t>{0,8,16,24,32,40,48,56};
+    qmc::BermudanTrainingConfig t;t.n_paths=8192;
+    auto f=qmc::train_bermudan(c,t);
+    if (!f.ok) throw std::runtime_error("test policy training failed");
+    return f.policy;
+}
+struct Inner {
+    std::uint64_t seed,id,dates;
+    qmc::detail::CpuNormal operator()(std::size_t date) const { return {seed,id*dates+date}; }
+};
+}
+TEST(DualCPU, MaturityOnlyBoundsAreAnalyticAndGapIsZero) {
+    auto p=fitted(true);qmc::DualConfig c;c.outer_paths=1024;c.inner_paths=8;
+    const auto r=qmc::bermudan_bounds_cpu(p,c);ASSERT_TRUE(r.ok);
+    const double exact=qmc::black_scholes_price(p.contract.option);
+    EXPECT_NEAR(r.lower.value,exact,1e-12);EXPECT_NEAR(r.upper.value,exact,1e-12);
+    EXPECT_LT(r.lower.std_error,1e-12);EXPECT_LT(r.upper.std_error,1e-12);
+    EXPECT_DOUBLE_EQ(r.gap.value,0);EXPECT_DOUBLE_EQ(r.gap.std_error,0);
+    EXPECT_GT(r.raw_policy.std_error,0);
 }
 TEST(DualCPU, TerminalUsesAnalyticConditionalExpectationWithoutInnerDraws) {
     auto p=fitted(true);

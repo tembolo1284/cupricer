@@ -5,7 +5,7 @@
 This phase supports vanilla calls and puts under constant-parameter, risk-neutral
 GBM without dividends. The policy API is separate from the Phase 3 path contract
 and Phase 4 risk API. Early-exercise Asians, barriers, lookbacks, dividends,
-Bermudan Greeks, dual bounds and GPU policy training are not implemented.
+Bermudan Greeks and GPU policy training are not implemented. Phase 8 adds dual bounds.
 
 `BermudanContract::steps` defines the denominator of a uniform time grid:
 
@@ -155,36 +155,18 @@ the optimal Bermudan value. A finite MC estimate can exceed that value through
 sampling noise. A discretized tree is also not an exact upper bound. The policy
 estimate is not a certified interval for the optimal option value.
 
-## Optional future primal-dual bounds
+## Primal-dual bounds
 
-For a fixed admissible policy pi, let L(pi) be its expected discounted payoff.
-For the same exercise dates, L(pi) <= V*, the optimal Bermudan value. The finite
-MC price estimates L(pi); its realized value is not a guaranteed lower bound.
+Phase 8 adds a Rogers-type martingale dual with fresh one-step conditional
+samples and an analytical terminal conditional payoff. The raw fitted-policy
+estimate is retained; a stopped-martingale control supplies the primary
+lower estimate. Its expectation equals the policy value. Upper expectations
+bound the optimal value for exactly the same Bermudan dates.
 
-For an integrable martingale M with M0=0 in the pricing filtration, a dual
-quantity is
-
-$$
-U(M)=E\left[\max_{t\in\mathcal T}
-\{e^{-rt}g(S_t)-M_t\}\right],
-\qquad L(pi)\le V^*\le U(M).
-$$
-
-Rogers' martingale duality and Andersen-Broadie's primal-dual simulation provide
-established approaches to these bounds. A future implementation could reuse the
-fitted policy, but fitted continuation values alone do not establish the required
-martingale property. Conditional-expectation estimation needs a validated
-construction, potentially with nested simulation and additional computational cost.
-
-The expectations form a sandwich; finite MC endpoints need statistical uncertainty
-before claiming a confidence bracket. A discrete-date dual addresses that Bermudan
-contract, not the entire gap to continuous American exercise. The tree is a useful
-numerical reference, not a certified dual upper bound.
-
-Dual bounds are not implemented here. A later implementation should validate its
-martingale construction, outer/inner sampling, endpoint uncertainty and gap
-against known cases before exposing a bound-reporting API. Phase 6 retains the
-convergence studies; Phase 7 retains the independent obstacle-PDE reference.
+Finite MC endpoints need statistical uncertainty. The paired gap includes
+covariance and combines policy loss, dual slack and finite-inner noise.
+It does not certify the American exercise-grid limit. See
+[Primal-dual bounds](14-primal_dual.md) for the proof and validation status.
 
 ## Antithetics and standard errors
 
@@ -281,7 +263,7 @@ Phase 6 [convergence studies](09-convergence.md) now automate repeated-seed,
 training-size, basis-degree, exercise-date and aligned-tree experiments. Use their
 conditional and across-run uncertainty diagnostics before selecting defaults.
 Phase 7 adds the independent American obstacle-PDE reference. Richer policy
-features, dual bounds and GPU training remain future work; they must retain
+features and GPU training remain future work; they must retain
 independent policy valuation.
 
 ## References
@@ -299,4 +281,4 @@ It prices continuous exercise in the limiting PDE problem, with finite space,
 time, domain and splitting errors. The fitted Bermudan policy still acts on its
 specified dates. A PDE/policy difference therefore combines exercise-schedule,
 policy and numerical effects. See [PDE pricing](10-pde.md).
-The martingale dual upper bound remains a separate future extension.
+The martingale dual is implemented separately in [Phase 8](14-primal_dual.md).

@@ -1,4 +1,36 @@
-const std::string backend=argc>5?argv[5]:"both";
+#include "qmc/dual.hpp"
+#include "qmc/tree.hpp"
+#include "qmc/black_scholes.hpp"
+#include "qmc/detail/host_clock.hpp"
+#include <charconv>
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace {
+std::uint64_t number(std::string_view s) {
+    std::uint64_t n{};const auto [end,e]=std::from_chars(s.data(),s.data()+s.size(),n);
+    if (e!=std::errc{}||end!=s.data()+s.size()) throw std::invalid_argument("invalid integer");
+    return n;
+}
+}
+int main(int argc,char** argv) {
+    try {
+        if (argc==2&&std::string_view(argv[1])=="--help") {
+            std::cout<<"Usage: dual_demo [OUTER] [INNER] [WORKERS] [REPLICATES] [cpu|gpu|both] [SEED_BASE]\n"
+                     <<"Defaults: 8192 64 4 3; backend both in CUDA builds, cpu otherwise; seed 100000.\n";
+            return 0;
+        }
+        if (argc>7) throw std::invalid_argument("too many arguments");
+        qmc::DualConfig c;
+        const auto outer=argc>1?number(argv[1]):8192,inner=argc>2?number(argv[2]):64;
+        const auto workers=argc>3?number(argv[3]):4,reps=argc>4?number(argv[4]):3;
+#ifdef QMC_WITH_CUDA
+        const std::string backend=argc>5?argv[5]:"both";
 #else
         const std::string backend=argc>5?argv[5]:"cpu";
 #endif

@@ -220,15 +220,12 @@ valuation sample can introduce selection bias. Disjoint seed bases such as
 
 No default pricing parameter is changed automatically by a study result.
 
-## Optional dual-bound extension
+## Primal-dual extension
 
-Policy-versus-tree differences are numerical diagnostics, not primal-dual gaps.
-A future martingale-dual implementation could assess policy quality where a tree
-reference is impractical. It would reuse parts of the policy infrastructure but
-requires a separately validated bound construction and sampling uncertainty.
-See [Primal-dual bounds](08-early_exercise.md#optional-future-primal-dual-bounds).
-It is an optional later extension, not an implemented Phase 6 feature or a
-replacement for the Phase 7 obstacle-PDE reference.
+Policy/tree differences remain numerical diagnostics. Phase 8 separately
+implements martingale dual estimates on a specified Bermudan schedule, with
+endpoint and gap uncertainty. Inner-budget studies are distinct from policy
+training and exercise-date studies. See [Primal-dual bounds](14-primal_dual.md).
 
 ## Validation and Phase 7 boundary
 
@@ -255,7 +252,7 @@ For an additional check of the study's GPU calls:
   ./build-cuda126/exercise_study quick both atm-put 2
 ```
 
-Dual bounds, GPU regression and early-exercise Greeks remain future work.
+GPU regression and early-exercise Greeks remain future work. Phase 8 adds dual bounds.
 Phase 7 adds the independent obstacle-PDE reference; the finest tree here remains
 a numerical approximation.
 
@@ -267,5 +264,4 @@ See [Early exercise](08-early_exercise.md) for policy mathematics and
 The [American obstacle PDE](10-pde.md) adds an independent solver, with explicit
 space/time/domain refinement and a CPU PSOR cross-check. Phase 6 remains the
 Bermudan policy study; its finest tree is still an approximation. A Bermudan
-reference and an American PDE target different exercise sets. Dual bounds and
-early-exercise Greeks remain future work.
+reference and an American PDE target different exercise sets. Phase 8 adds dual bounds; early-exercise Greeks remain future work.

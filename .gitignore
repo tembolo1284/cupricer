@@ -88,3 +88,6 @@ timing-probe-*/
 # Generated root PDE output
 /pde-*.csv
 /*-notes.txt
+
+# Generated primal-dual charts and studies
+dual-study-*/

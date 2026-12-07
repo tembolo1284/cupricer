@@ -257,3 +257,12 @@ rescaling is performed. Historical RAW totals must retain their clock labels.
 The CPU batch is serial. CUDA batches complete independent PDE systems sharing
 space/time counts, with separate model parameters, exercise styles and domains.
 See [PDE pricing](10-pde.md) for obstacle updates, ownership, residuals and limitations.
+
+## Phase 8 bounds engine
+
+qmc/dual.hpp exposes CPU valuation and a retained CUDA DualWorkspace.
+detail/dual_sample.hpp shares the policy surrogate and centered increments.
+CPU uses fixed 64-observation chunks; CUDA uses 128-thread blocks, independent
+per-observation/date streams and ordered host merging. Five statistics records
+track raw payoff, controlled lower, upper, paired gap and terminal martingale.
+See [Primal-dual bounds](14-primal_dual.md) for filtration and uncertainty details.

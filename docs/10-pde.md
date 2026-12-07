@@ -189,7 +189,7 @@ Run the four explicit Compute Sanitizer commands in [Validation](11-validation.m
 The current validation runner does not automatically select test_pde_gpu for its
 focused sanitizer passes. The target CUDA 12.6 GPU tests and all four PDE device checks passed. Local compilation alone cannot establish their outcome.
 
-Phase 8 can add valid martingale dual bounds. The PDE provides an independent
+Phase 8 adds [martingale dual bounds](14-primal_dual.md). The PDE provides an independent
 numerical check for that work, but does not itself produce a certified sandwich.
 
 ## References

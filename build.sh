@@ -26,8 +26,9 @@ Commands:
   study [ARGS...]            Run exercise convergence studies; does not build
   timing [ARGS...]           Run GPU clock diagnostics; does not build
   pde [ARGS...]              Run the American PDE demo; does not build
+  bounds [ARGS...]           Run Bermudan primal-dual bounds; does not build
   sanitize [SUITE]           Run all four device tools; default suite: pde
-  check                      Build, run CTest, then sanitize PDE in CUDA builds
+  check                      Build, run CTest, then sanitize PDE and dual in CUDA builds
   clean                      Clean outputs, retaining CMake configuration
   help                       Show this help
 
@@ -40,6 +41,7 @@ Run targets:
   study        exercise_study (CPU and CUDA)
   timing       timing_probe (CUDA only)
   pde          pde_demo (CPU and CUDA)
+  bounds       dual_demo (CPU and CUDA)
   reductions   mc_benchmark
 
 Examples:
@@ -71,8 +73,8 @@ The cuda126 profile gives its selected toolkit libraries runtime priority for
 configure/build, test, run, sanitize, and check. CPU/system profiles retain your
 environment. The change applies to this script and its children only.
 
-Sanitizer suites: pde, risk, bermudan, paths, european, all.
-check runs the full CTest suite plus all four tools on the PDE GPU tests.
+Sanitizer suites: pde, dual, risk, bermudan, paths, european, all.
+check runs the full CTest suite plus all four tools on the PDE and dual GPU tests.
 CPU check runs build and CTest only. No performance threshold is imposed.
 
 Compiler/toolkit changes require a fresh build directory. Use CMake directly
@@ -197,6 +199,9 @@ sanitize() {
         pde)
             executables=(test_pde_gpu)
             ;;
+        dual)
+            executables=(test_dual_gpu)
+            ;;
         risk)
             executables=(test_risk_gpu)
             ;;
@@ -216,6 +221,7 @@ sanitize() {
                 test_risk_gpu
                 test_bermudan_gpu
                 test_pde_gpu
+                test_dual_gpu
             )
             ;;
         *)
@@ -332,6 +338,7 @@ run_target() {
         study) executable=exercise_study ;;
         timing) executable=timing_probe ;;
         pde) executable=pde_demo ;;
+        bounds) executable=dual_demo ;;
         *) fail "Unknown run target: $target" ;;
     esac
 
@@ -340,8 +347,9 @@ run_target() {
           "$target" != risk &&
           "$target" != bermudan &&
           "$target" != study &&
-          "$target" != pde ]]; then
-        fail "CPU-only mode provides benchmark, risk, bermudan, study, and pde targets."
+          "$target" != pde &&
+          "$target" != bounds ]]; then
+        fail "CPU-only mode provides benchmark, risk, bermudan, study, pde, and bounds targets."
     fi
 
     [[ -x "$BUILD_DIR/$executable" ]] ||
@@ -395,6 +403,9 @@ case "$COMMAND" in
     pde)
         run_target pde "$@"
         ;;
+    bounds)
+        run_target bounds "$@"
+        ;;
     test)
         run_tests "$@"
         ;;
@@ -413,6 +424,7 @@ case "$COMMAND" in
 
         if [[ "$PROFILE" != cpu ]]; then
             sanitize pde
+            sanitize dual
         fi
 
         printf 'Requested checks completed successfully.\n'

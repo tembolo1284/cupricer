@@ -233,13 +233,12 @@ No American obstacle-PDE reference is included in Phase 6.
 
 ## Bound terminology
 
-A fitted admissible policy's expected payoff is a lower bound on the optimal
-Bermudan value. A finite simulated price is an estimate of that expectation,
-not a deterministic bound. Conditional SE and policy/tree differences do not
-provide a certified price sandwich. The current implementation supplies no dual
-upper bound. Future bound reporting must validate the martingale construction,
-sampling design and endpoint uncertainty; see
-[Early exercise](08-early_exercise.md#optional-future-primal-dual-bounds).
+A fixed admissible policy has expected discounted payoff below the optimal
+Bermudan value. A valid martingale dual expectation supplies an upper bound.
+Phase 8 estimates both with a stopped-martingale lower control and paired
+gap statistics. Its confidence envelope is an approximate conditional CLT
+statement, not a deterministic finite-sample guarantee. See
+[Primal-dual bounds](14-primal_dual.md).
 
 ## Timing-probe checks
 
@@ -329,3 +328,22 @@ elapsed intervals. It is a consistency test, not physical clock calibration.
 Rebuild and run ./build.sh check, then repeat the timing probe and a benchmark.
 The clock-only prediction under the prior ratio is about 8.33% lower than RAW,
 but real reruns vary. Do not rescale old CSVs or impose this as a speedup gate.
+
+## Phase 8 validation
+
+Tests cover analytical terminal bounds, raw policy replay, conditional centering,
+deterministic bad policies, aligned references, negative rates, worker invariance,
+paired covariance and invalid budgets/seeds. GPU tests cover statistical backend
+comparison, geometry, partial blocks and workspace reuse. An optional Python CLI
+check independently parses metadata and checks output relationships.
+
+```bash
+./build.sh test -R Dual
+./build.sh sanitize dual
+./build.sh check
+```
+
+check now sanitizes both PDE and dual suites after the full CTest run.
+Target execution of the new dual suite remains pending. Local compile/link or
+host sanitizer passes do not substitute for those device checks. See
+[Primal-dual bounds](14-primal_dual.md) for the model and statistical limitations.

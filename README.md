@@ -57,6 +57,8 @@ background makes the material useful:
 
 ## What comes next
 
-Planned: Bermudan dual bounds, a C ABI and ferrumquant adapter, then
-forward/discounting foundations and SABR calibration. See
-[Next steps](docs/13-next_steps.md) for scope and acceptance criteria.
+Phase 8 adds Bermudan primal-dual estimates with nested conditional sampling,
+a stopped-martingale lower control and covariance-aware gap uncertainty.
+Read [Primal-dual bounds](docs/14-primal_dual.md) for the construction and
+target validation status. C ABI/ferrumquant integration is next; forward
+pricing foundations and SABR follow. See [Next steps](docs/13-next_steps.md).

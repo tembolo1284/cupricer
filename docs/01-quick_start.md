@@ -268,3 +268,16 @@ profile first if using it. The demo prints European/American comparisons, a CPU
 PSOR check and independent Bermudan-policy diagnostics. CUDA builds also report
 a warmed, reused-workspace GPU batch. See [PDE pricing](10-pde.md) for refinement
 commands and the meaning of device versus total time. Run/test do not rebuild.
+
+## Bermudan bounds
+
+```bash
+./build.sh build -DBUILD_TESTING=ON
+./build.sh test -R Dual
+./build.sh bounds 8192 64 4 3 both > bounds.csv 2> bounds-notes.txt
+./build.sh sanitize dual
+```
+
+Arguments are outer observations, even inner evaluations, workers, replicas,
+backend and optional seed base. CPU-only builds use cpu as the backend.
+See [Primal-dual bounds](14-primal_dual.md) for estimates, seeds and confidence.

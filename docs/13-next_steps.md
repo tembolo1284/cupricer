@@ -9,12 +9,14 @@ memory/race safety and clock accuracy as separate claims.
 
 ## Phase 8: Bermudan primal-dual bounds
 
-Start on CPU with a frozen policy, independent valuation and a valid martingale
-construction on the same exercise schedule. Validate nested estimates, separate
-training/outer/inner RNG streams, endpoint uncertainty and gap uncertainty.
-Check known cases and independent seeds before adding CUDA batching.
-Finite MC endpoints are estimates, not deterministic bounds. A Bermudan dual
-upper bound does not automatically bound the continuously exercisable American.
+CPU and CUDA implementations now use a frozen policy and a sampled
+martingale dual on the same exercise schedule, with paired endpoint/gap
+statistics and a stopped-martingale lower control. Tests and local numerical
+studies accompany the implementation. Target CUDA 12.6 execution and device
+sanitizers remain pending. See [Primal-dual bounds](14-primal_dual.md).
+
+Keep training/outer/inner streams separated. Finite endpoints need uncertainty;
+a Bermudan upper bound does not bound continuous American exercise.
 
 ## Phase 9: C ABI and ferrumquant
 
