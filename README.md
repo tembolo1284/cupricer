@@ -63,3 +63,11 @@ Phase 8 target validation and two ATM-put seed studies are complete. The
 [primal-dual documentation](docs/14-primal_dual.md) records the construction,
 uncertainty and scope of that evidence. C ABI/ferrumquant integration is next;
 forward pricing foundations and SABR follow. See [Next steps](docs/13-next_steps.md).
+
+## C ABI preview: Phase 9A
+
+A versioned C interface supports European lognormal forward batches with
+explicit discount factors, CPU execution and optional CUDA execution.
+It reports standard errors, observation counts and backend/fallback metadata.
+See [C ABI](docs/16-c_abi.md) for ownership, error handling and validation status.
+The ferrumquant Rust adapter is the next integration step.

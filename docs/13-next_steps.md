@@ -44,3 +44,16 @@ Heston or SABR simulation, randomized Sobol, correlated multi-asset products,
 richer exotics and early-exercise Greeks each need independent reference cases.
 A vanilla SABR smile cannot simply replace constant volatility inside existing
 Asian or barrier path simulation.
+
+## Phase 9A implementation status
+
+The C ABI, plain C example and CPU/CUDA paths are implemented for European
+lognormal forward payoffs. This interface does not expose rates Bermudans,
+Clewlow-Strickland paths or SABR simulation. Target CUDA execution and sanitizer
+validation of the new API remain pending. See [C ABI](16-c_abi.md).
+
+The supplied ferrumquant source already includes SABR smile formulas and
+calibration in fq-core, plus FX smile integration. Reuse those foundations;
+do not implement a duplicate calibration layer in cuPricer. Next add the isolated
+FFI crate and safe optional Rust adapter. Remote gRPC serving is a later service
+boundary, separate from the in-process C ABI.

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(cuda_mc_pricer VERSION 0.8.0 LANGUAGES CXX)
+project(cuda_mc_pricer VERSION 0.9.0 LANGUAGES CXX)
 
 option(QMC_ENABLE_CUDA "Build CUDA pricing and benchmarks" ON)
 
@@ -247,3 +247,5 @@ endif()
 include(cmake/Phase7.cmake)
 
 include(cmake/Phase8.cmake)
+
+include(cmake/Phase9A.cmake)

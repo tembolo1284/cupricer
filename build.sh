@@ -26,10 +26,11 @@ Commands:
   study [ARGS...]            Run exercise convergence studies; does not build
   timing [ARGS...]           Run GPU clock diagnostics; does not build
   pde [ARGS...]              Run the American PDE demo; does not build
+  capi                      Run the plain C example; does not build
   bounds [ARGS...]           Run Bermudan primal-dual bounds; does not build
   bounds-study [ARGS...]     Save inner/outer convergence sweeps; does not build
   sanitize [SUITE]           Run all four device tools; default suite: pde
-  check                      Build, run CTest, then sanitize PDE and dual in CUDA builds
+  check                      Build, run CTest, then sanitize PDE, dual and C ABI in CUDA builds
   clean                      Clean outputs, retaining CMake configuration
   help                       Show this help
 
@@ -76,8 +77,8 @@ The cuda126 profile gives its selected toolkit libraries runtime priority for
 configure/build, test, run, sanitize, and check. CPU/system profiles retain your
 environment. The change applies to this script and its children only.
 
-Sanitizer suites: pde, dual, risk, bermudan, paths, european, all.
-check runs the full CTest suite plus all four tools on the PDE and dual GPU tests.
+Sanitizer suites: pde, dual, capi, risk, bermudan, paths, european, all.
+check runs the full CTest suite plus all four tools on the PDE, dual and C ABI tests.
 CPU check runs build and CTest only. No performance threshold is imposed.
 
 bounds-study arguments: [quick|full] [cpu|gpu|both] [WORKERS] [SEED_BASE]
@@ -210,6 +211,9 @@ sanitize() {
         pde)
             executables=(test_pde_gpu)
             ;;
+        capi)
+            executables=(test_cup)
+            ;;
         dual)
             executables=(test_dual_gpu)
             ;;
@@ -233,6 +237,7 @@ sanitize() {
                 test_bermudan_gpu
                 test_pde_gpu
                 test_dual_gpu
+                test_cup
             )
             ;;
         *)
@@ -471,6 +476,11 @@ case "$COMMAND" in
     pde)
         run_target pde "$@"
         ;;
+    capi)
+        configured
+        prepare_runtime
+        "$BUILD_DIR/cup_c_example" "$@"
+        ;;
     bounds)
         run_target bounds "$@"
         ;;
@@ -496,6 +506,7 @@ case "$COMMAND" in
         if [[ "$PROFILE" != cpu ]]; then
             sanitize pde
             sanitize dual
+            sanitize capi
         fi
 
         printf 'Requested checks completed successfully.\n'
