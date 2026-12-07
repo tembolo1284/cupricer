@@ -1,148 +1,182 @@
-# Diagnosing GPU timing discrepancies
+# GPU and host timing diagnostics
 
-The full Phase 6 runs produced repeatable pricing results but inconsistent timing:
-some rows reported a kernel interval longer than the enclosing host call, and the
-same policy/configuration ran much slower later in a study. This document does
-not attribute those observations to a particular driver, clock or power condition.
+Timing answers two different questions: how long the GPU kernel executes, and
+how long the caller waits for a result. The first helps explain kernel behavior;
+the second determines application latency and useful end-to-end throughput.
+Neither measurement establishes pricing accuracy.
 
-`timing_probe` collects evidence while leaving the pricing kernel and its reported
-values unchanged. This is a Phase 6 diagnostic follow-up. The Phase 7 obstacle-PDE
-implementation has not started.
+## What the timers measure
 
-## Build and run
+CUDA events bracket the pricing kernel. That interval includes its RNG work,
+path evolution, payoff and on-device reduction. It excludes setup before the
+start event, the final device-to-host copy and the host merge.
+
+The production host timer encloses the synchronous pricing call. It includes
+validation, applicable allocations and transfers, kernel completion and the host
+merge. Reused-workspace calls exclude workspace construction. Fresh-workspace
+benchmark wrappers additionally include construction and destruction.
+
+CPU totals include the CPU work performed inside their timed scope, including
+worker startup/join when applicable. Bermudan training time is reported separately
+from frozen-policy valuation time.
+
+Compare matching scopes, workloads, path budgets and precision. A speed claim
+needs trustworthy clocks as well as equivalent numerical work.
+
+## Why the probe exists
+
+The full Phase 6 studies reported some CUDA kernel intervals longer than their
+enclosing host calls. Identical configurations also slowed substantially later
+in those studies. The probe isolates repeatable valuation workloads and records
+multiple clocks without changing prices or rescaling measurements.
+
+The PDE implementation remains reserved for Phase 7.
+
+## Observed target results
+
+The original probe ran on an RTX 4090 Laptop GPU under WSL, GCC 11.4, CUDA runtime
+12.6 and driver capability 12.7. Both fixed 128-block and automatic-grid runs
+completed with no price, standard-error or observation-count repetition failures.
+The accompanying target CTest suite passed.
+
+Each run measured 120 calls. All 60 calls with 64 exercise intervals exceeded
+the enclosing steady-clock duration by the diagnostic threshold. None exceeded
+the raw host wrapper by that threshold. Synchronizing the outer start event did
+not eliminate the discrepancy.
+
+Across both runs, raw intervals were approximately 1.0909 times steady intervals.
+The sleep calibrations showed about 50.07 ms on steady/wall clocks and 54.62 ms
+on the raw clock, with CUDA events around 54.8 ms. Those are observations from
+that setup, not a universal correction factor.
+
+The data support a host-clock rate disagreement. They do not identify the WSL,
+clock-adjustment, virtualization or driver mechanism responsible. They also do
+not establish the cause of the earlier large slowdown later in a full study.
+
+## Shared production host clock
+
+`include/qmc/detail/host_clock.hpp` selects Linux `CLOCK_MONOTONIC_RAW` when its
+initial read succeeds. Otherwise it uses `std::chrono::steady_clock`. Selection
+is fixed for the process and shared by the pricing engines and benchmark totals.
+
+Linux's raw clock avoids frequency adjustments applied to the adjusted monotonic
+clock. This distinction motivates its use here; raw does not mean independently
+certified physical time on every virtualized machine.
+
+A later raw-clock read failure raises `std::system_error`. The timer never switches
+between unrelated epochs within an interval. CUDA runtime failures retain their
+existing handling. No result structure or pricing estimator changes.
+
+CPU pricing, CPU risk, Bermudan training/valuation, GPU host totals and fresh-call
+benchmark wrappers use the shared clock. CUDA event kernel timing is unchanged.
+The probe deliberately retains its separate steady, wall and raw snapshots.
+
+Benchmark programs print `host_clock=...` to stderr, preserving their CSV schemas:
 
 ```bash
-./build.sh build -DBUILD_TESTING=ON
-./build.sh test -R Timing
-./build.sh timing 262144 20 3 128
+./build.sh risk 1000000 8 5 304 > risk.csv 2> risk-metadata.txt
+./build.sh benchmark 1000000 64 8 5 > paths.csv 2> paths-metadata.txt
+./build.sh run reductions 1000000 5 > reductions.csv 2> reductions-metadata.txt
 ```
 
-The probe is a CUDA-only target. CPU-only builds include its host helper tests,
-but do not build the executable.
+Study and timing-probe directories store `host_clock` in run.txt. Older studies
+without this field used the preceding steady-clock implementation. Do not compare
+old and new host timings as if their clock sources were identical.
 
+## Build and run the probe
+
+```bash
+./build.sh build -DBUILD_TESTING=ON &&
+./build.sh test &&
+./build.sh timing 262144 20 3 128 &&
+./build.sh timing 262144 20 3 0
+```
+
+The executable is CUDA-only; its host helper tests also run in CPU-only builds.
 Arguments are optional and positional:
 
 ```text
 timing_probe [PATHS] [REPETITIONS] [WARMUPS] [BLOCKS] [NEW_DIRECTORY]
 ```
 
-Defaults are 262144 payoff evaluations, 20 measurement rounds, 3 warmup calls per
-policy and 128 blocks. Paths must be even and at least four. Repetitions must be
-2..10000; warmups must be 1..10000. Zero blocks uses the workspace's automatic
-occupancy-based sizing. Threads per block are fixed at 128.
+Defaults are 262144 payoff evaluations, 20 rounds, 3 warmups per policy and
+128 blocks. Paths must be even and at least four; repetitions are 2..10000 and
+warmups 1..10000. Zero blocks selects automatic sizing. Threads per block stay
+at 128. The optional output directory must not already exist; otherwise the
+probe creates an ignored `timing-probe-<epoch-microseconds>/` directory.
 
-To reproduce the study's automatic grid selection in a separate run:
+The probe trains quadratic ATM-put policies once on 65536 unpaired paths with
+seed 100000. Exercise schedules contain eight and 64 intervals, including time
+zero, on the study's common 64-step denominator. Both use S=K=100, r=0.05,
+volatility=0.2 and T=1, without dividends.
 
-```bash
-./build.sh timing 262144 20 3 0
-```
+Both policies finish training before warmup. Measured calls reuse one workspace,
+valuation seed 100001 and antithetic observations. Repetitions are timing trials,
+not independent statistical evidence. Changing the grid may change reduction
+rounding between separate runs, while each fixed configuration must repeat.
 
-A default run writes `timing-probe-<epoch-microseconds>/`. An explicitly named
-output directory must not already exist:
+## Three modes and calibration
 
-```bash
-./build.sh timing 262144 100 5 128 timing-probe-fixed-grid
-```
-
-These directories are ignored by Git. They remain available locally for analysis.
-
-## Frozen policies and order
-
-The probe trains two quadratic ATM-put policies once on 65536 unpaired paths,
-using training seed 100000. Their exercise schedules have eight and 64 intervals
-on the same 64-step denominator used by `exercise_study`, including time zero.
-The model is S=K=100, r=0.05, volatility=0.2, T=1, without dividends.
-
-Both policies finish training before GPU warmup begins. The same workspace then
-warms up on both schedules, retaining enough capacity for either. Measured calls
-reuse the policies and valuation seed 100001, with antithetics enabled. Training,
-workspace construction and warmup are outside the recorded measurement rounds.
-
-These repetitions are timing trials, not independent Monte Carlo observations.
-Price, conditional SE and observation count must repeat within the fixed build,
-device and launch configuration. A mismatch is recorded and causes a nonzero
-exit status. Changing the grid can change reduction rounding across separate
-runs, so bit equality across different grid configurations is not required.
-
-Each round measures both schedules in three modes. Mode order rotates between
-rounds, and schedule order reverses on alternate rounds. This reduces simple
-position confounding without claiming to eliminate all time-dependent effects.
-
-## Three measurement modes
-
-| Mode | Extra CUDA events around the workspace call |
+| Mode | Additional instrumentation |
 | --- | --- |
-| `plain` | None; only host-clock snapshots are added |
-| `bracketed` | Record an outer start before the call, then an outer stop afterward |
-| `anchored` | Also wait for the outer start event before beginning the host measurement |
+| `plain` | Host snapshots only |
+| `bracketed` | Outer CUDA start and stop events around the workspace call |
+| `anchored` | Also synchronize the outer start before the host interval |
 
-The underlying workspace's existing kernel events remain active in every mode.
-Both event-bracket modes wait for the outer stop before reading its interval.
-`plain` has no outer-event measurement, so that CSV field is empty.
+Mode order rotates; schedule order reverses on alternate rounds. The existing
+kernel events remain active in all modes. Extra instrumentation can change
+submission behavior, so compare modes rather than assuming they are equivalent.
 
-Extra event calls and synchronization can change submission behavior. If the
-anomaly disappears only in anchored mode, that is useful evidence about the
-measurement conditions, not proof that the original pricing timer is fixed.
+Outer event intervals can include transfers and host submission/merge gaps.
+They are not pure kernel measurements. Wrapper host intervals exclude the probe's
+outer event recording and synchronization operations.
 
-The outer interval includes applicable transfers and host submission/merge gaps
-between its device timestamps. It is not another pure-kernel measurement.
-The wrapper host interval covers only the workspace call, excluding the probe's
-outer-event recording and waiting operations.
-
-## Clock readings
-
-Every measured call records:
-
-- The workspace's original CUDA-event kernel interval.
-- The workspace's original `steady_clock` total call time.
-- A surrounding `std::chrono::steady_clock` interval.
-- A surrounding `std::chrono::system_clock` interval.
-- A surrounding `CLOCK_MONOTONIC_RAW` interval when available.
-- The outer CUDA-event interval in the two bracket modes.
-
-The clock snapshots are consecutive reads, not simultaneous observations. Small
-differences include clock-read overhead. The host APIs may also share underlying
-hardware; they are not three physically independent clocks. `system_clock` can
-be adjusted, so negative wall-clock deltas are retained as diagnostic observations.
-
-Raw-clock fields are empty when that clock is unavailable. No timing value is
-clamped to force an expected ordering.
-
-Before and after the measurement rounds, three calibration trials bracket an
-approximately 50 ms host sleep with host snapshots and synchronized CUDA events.
-They compare clock behavior over an idle interval. Sleep can overshoot and event
-submission adds overhead, so exactly 50 ms is not an acceptance condition. These
-calibrations do not measure GPU kernel throughput.
+Three calibration trials before and after measurements bracket a roughly 50 ms
+host sleep with host snapshots and synchronized events. Sleep may overshoot and
+API calls add overhead. Exactly 50 ms is not an acceptance condition.
 
 ## Output files
 
-| File | Contents |
+| File | Purpose |
 | --- | --- |
-| `calls.csv` | Every measured call, mode, schedule, epoch timestamp, clocks and repeat check |
-| `summary.csv` | Minimum, median, nearest-rank p95 and maximum for each mode/schedule/metric |
-| `checks.csv` | Counts of price mismatches and timing-order discrepancies |
+| `calls.csv` | All calls, prices, SEs, clock readings and repeat checks |
+| `summary.csv` | Minimum, median, nearest-rank p95 and maximum per group |
+| `checks.csv` | Repetition failures and timing-discrepancy counters |
 | `calibration.csv` | Before/after sleep-based clock comparisons |
-| `run.txt` | Configuration, GPU/PCI identity, compiler, driver/runtime and completion status |
+| `run.txt` | Configuration, GPU identity, clock source and completion |
 
-In `checks.csv`, `kernel_gt_reported_total` counts every strict reversal.
-The material-discrepancy counters use a diagnostic allowance:
+Probe version 2 uses the selected production clock for
+`material_reported_total_gt_selected_wrapper`. The independent kernel-versus-
+steady and kernel-versus-raw counters remain, so the original disagreement stays
+visible after migration. Version 1 compared reported total with steady only.
 
-```text
-a > b + 0.05 milliseconds + 2% of abs(b)
-```
+Material discrepancies use `a > b + 0.05 ms + 0.02 * abs(b)`. This is a reporting
+allowance, not a clock-accuracy guarantee. All strict kernel/total reversals are
+also counted. No timings are clamped. Wall-clock adjustments can produce negative
+wall intervals; unavailable raw fields are empty. Clock reads are consecutive,
+not simultaneous, and may share underlying hardware.
 
-That allowance is a reporting threshold, not a claim about expected platform
-accuracy. Signed raw measurements remain in `calls.csv` for other analyses.
-`material_kernel_gt_raw` counts only calls with an available raw-clock reading.
+`status=complete` means outputs were written. Check exit status and repetition
+failures too. Timing flags alone do not fail the probe. A passing CTest smoke
+check does not certify clock agreement.
 
-`status=complete` means all output was written. Check the process exit status and
-`repeat_mismatches` too. Timing discrepancies do not themselves fail the probe:
-they are the observations it was created to collect. A clean CTest result does
-not establish agreement between host and GPU clocks.
+## Validation and next step
 
-## Optional GPU telemetry
+Host tests cover duration arithmetic, portable fallback conversion, stable source
+selection, monotonic reads and diagnostic summaries. The Python GPU smoke checker
+independently recomputes summaries and verifies repeated results. These checks
+complement the existing pricing tests; they do not replace device sanitizers.
 
-In another terminal, collect telemetry during a sufficiently long probe:
+The shared-clock migration still needs the target CUDA 12.6 run. Return all five
+files from both new probe directories. Check reported total against the selected
+wrapper, kernel against raw and outer events, and fixed-policy repeatability.
+A fresh full study can then investigate the earlier temporal slowdown.
+
+Do not multiply old timings by 1.0909 or quote speedups from contradictory clocks.
+Profiler and sanitizer runs alter execution conditions and serve diagnosis rather
+than ordinary performance claims.
+
+Optional telemetry, collected in another terminal during a longer run:
 
 ```bash
 nvidia-smi \
@@ -150,39 +184,14 @@ nvidia-smi \
   --format=csv --loop-ms=200 > timing-telemetry.csv
 ```
 
-Run the probe in the first terminal, then stop telemetry with Ctrl+C after the
-probe completes. Match its PCI bus identity to `run.txt`; CUDA-visible ordinals
-and nvidia-smi indices are not guaranteed to name the same device. Unsupported
-telemetry may be reported as N/A, especially in WSL. Telemetry polling also has
-cost, so retain an unmonitored run for comparison.
-
-This command only reads telemetry. Do not change power limits or lock clocks as
-part of the first diagnostic run. Record whether the laptop is plugged in and
-whether other GPU workloads were active.
-
-## Validation and interpretation
-
-Host tests cover clock-delta arithmetic, missing raw-clock readings, material
-thresholds and summary statistics. The GPU smoke check uses small valuations.
-With Python available, it independently parses the outputs, recomputes timing
-summaries, checks row counts and verifies fixed-seed valuation results. It does
-not reject the timing anomaly being investigated.
-
-The local development environment can compile and link the CUDA executable, but
-cannot execute it on the target GPU. Run it on the pinned CUDA 12.6 setup and
-return calls.csv, summary.csv, checks.csv, calibration.csv and run.txt. Telemetry
-is optional. The existing pricing test suite remains applicable.
-
-Interpret the data before changing the production timers. Compare plain versus
-bracketed/anchored modes, kernel versus enclosing event intervals, host-clock
-agreement and before/after calibration. Diagnose large temporal changes with
-telemetry or profiling. Do not quote performance ratios from contradictory clocks.
-
-Running under a profiler or Compute Sanitizer changes execution conditions; those
-runs serve diagnosis and correctness checks rather than ordinary speed claims.
+Stop with Ctrl+C after the probe finishes. Match PCI identity to run.txt; CUDA
+ordinals and nvidia-smi indices may differ. WSL may report unsupported fields as
+N/A. Polling has overhead, so keep an unmonitored comparison. Record AC power and
+other active GPU work; do not change clocks or power limits for the first check.
 
 ## References
 
+- [Linux clock_gettime](https://man7.org/linux/man-pages/man2/clock_gettime.2.html)
 - [CUDA event API](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-runtime-api/group__CUDART__EVENT.html)
 - [CUDA timing guidance](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-best-practices-guide/index.html#timing)
 - [NVIDIA-SMI documentation](https://docs.nvidia.com/deploy/nvidia-smi/index.html)
