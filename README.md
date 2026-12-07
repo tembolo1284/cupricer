@@ -54,7 +54,8 @@ background makes the material useful:
   [American PDE](docs/10-pde.md) and
   [primal-dual bounds](docs/14-primal_dual.md).
 - **Check results and performance:** [Validation](docs/11-validation.md) and
-  [timing diagnostics](docs/12-timing.md).
+  [timing diagnostics](docs/12-timing.md). For budget sweeps, see
+  [dual convergence studies](docs/15-dual_studies.md).
 
 ## What comes next
 

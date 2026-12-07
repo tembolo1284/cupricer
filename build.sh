@@ -27,6 +27,7 @@ Commands:
   timing [ARGS...]           Run GPU clock diagnostics; does not build
   pde [ARGS...]              Run the American PDE demo; does not build
   bounds [ARGS...]           Run Bermudan primal-dual bounds; does not build
+  bounds-study [ARGS...]     Save inner/outer convergence sweeps; does not build
   sanitize [SUITE]           Run all four device tools; default suite: pde
   check                      Build, run CTest, then sanitize PDE and dual in CUDA builds
   clean                      Clean outputs, retaining CMake configuration
@@ -53,6 +54,8 @@ Examples:
   ./build.sh study quick both atm-put 4
   ./build.sh timing 262144 20 3 128
   ./build.sh pde 400 800 16
+  ./build.sh bounds-study full cpu 4 100000
+  ./build.sh bounds-study quick both
   ./build.sh sanitize pde
   ./build.sh check
   ./build.sh --cpu build
@@ -76,6 +79,14 @@ environment. The change applies to this script and its children only.
 Sanitizer suites: pde, dual, risk, bermudan, paths, european, all.
 check runs the full CTest suite plus all four tools on the PDE and dual GPU tests.
 CPU check runs build and CTest only. No performance threshold is imposed.
+
+bounds-study arguments: [quick|full] [cpu|gpu|both] [WORKERS] [SEED_BASE]
+Defaults: full cpu 4 100000. CPU profiles require the cpu backend.
+Full runs inner budgets 16,64,256,1024 at 16384 outer paths (5 replicas),
+then outer budgets 8192,32768,131072 at 64 inner samples (3 replicas).
+Quick uses small budgets to check execution, not convergence or CLT coverage.
+Results and metadata go into a unique ignored dual-study-* directory.
+Studies stop on failure; partial output is retained. See docs/15-dual_studies.md.
 
 Compiler/toolkit changes require a fresh build directory. Use CMake directly
 with a new directory for such changes; clean retains the existing cache.
@@ -361,6 +372,63 @@ run_target() {
     exec "$BUILD_DIR/$executable" "$@"
 }
 
+bounds_study() {
+    (($# <= 4)) || fail "bounds-study accepts mode, backend, workers and seed base"
+    local mode="${1:-full}" backend="${2:-cpu}"
+    local workers="${3:-4}" seed="${4:-100000}"
+    [[ "$mode" == quick || "$mode" == full ]] || fail "Use quick or full"
+    [[ "$backend" == cpu || "$backend" == gpu || "$backend" == both ]] ||
+        fail "Use cpu, gpu or both"
+    [[ "$PROFILE" != cpu || "$backend" == cpu ]] ||
+        fail "CPU profile requires the cpu backend"
+    [[ "$workers" =~ ^(0|[1-9][0-9]{0,3})$ ]] && ((workers <= 1024)) ||
+        fail "Workers must be an integer from 0 to 1024"
+    [[ "$seed" =~ ^[0-9]+$ ]] || fail "Seed base must be an unsigned integer"
+    configured
+    local executable="$BUILD_DIR/dual_demo"
+    [[ -x "$executable" ]] || fail "Build dual_demo for this profile first"
+    prepare_runtime
+    need mktemp
+    local output
+    output="$(mktemp -d "$ROOT_DIR/dual-study-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
+    local inner_outer=16384 inner_reps=5 outer_inner=64 outer_reps=3
+    local -a inner_budgets=(16 64 256 1024)
+    local -a outer_budgets=(8192 32768 131072)
+    if [[ "$mode" == quick ]]; then
+        inner_outer=256; inner_reps=2; outer_inner=8; outer_reps=2
+        inner_budgets=(4 16)
+        outer_budgets=(128 512)
+    fi
+    {
+        printf 'mode=%s\nbackend=%s\nprofile=%s\nbuild_type=%s\n' \
+            "$mode" "$backend" "$PROFILE" "$BUILD_TYPE"
+        printf 'workers=%s\nseed_base=%s\nbuild_dir=%s\n' \
+            "$workers" "$seed" "$BUILD_DIR"
+        printf 'inner_outer=%s\ninner_replicas=%s\nouter_inner=%s\nouter_replicas=%s\n' \
+            "$inner_outer" "$inner_reps" "$outer_inner" "$outer_reps"
+        printf 'inner_budgets=%s\nouter_budgets=%s\n' \
+            "${inner_budgets[*]}" "${outer_budgets[*]}"
+        printf 'git_commit=%s\n' "$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || printf unknown)"
+        printf 'completion=See COMPLETE marker; absent means incomplete.\n'
+    } > "$output/run.txt"
+    printf 'Study output: %s\n' "$output"
+    local budget stem
+    for budget in "${inner_budgets[@]}"; do
+        stem="$output/dual-inner-$budget"
+        printf 'Inner sweep: outer=%s inner=%s\n' "$inner_outer" "$budget"
+        "$executable" "$inner_outer" "$budget" "$workers" "$inner_reps" "$backend" "$seed" \
+            > "$stem.csv" 2> "$stem-notes.txt"
+    done
+    for budget in "${outer_budgets[@]}"; do
+        stem="$output/dual-outer-$budget"
+        printf 'Outer sweep: outer=%s inner=%s\n' "$budget" "$outer_inner"
+        "$executable" "$budget" "$outer_inner" "$workers" "$outer_reps" "$backend" "$seed" \
+            > "$stem.csv" 2> "$stem-notes.txt"
+    done
+    printf 'All requested study processes exited successfully.\n' > "$output/COMPLETE"
+    printf 'Study completed: %s\n' "$output"
+}
+
 case "$COMMAND" in
     help)
         usage
@@ -408,6 +476,9 @@ case "$COMMAND" in
         ;;
     test)
         run_tests "$@"
+        ;;
+    bounds-study)
+        bounds_study "$@"
         ;;
     sanitize)
         (($# <= 1)) ||
