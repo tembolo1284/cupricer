@@ -242,16 +242,11 @@ execution checks and from the separate obstacle-PDE validation.
 
 ## Shared host elapsed-time source
 
-`detail/host_clock.hpp` owns the process-wide elapsed-time clock selection.
-On Linux it probes `CLOCK_MONOTONIC_RAW` once, falling back to
-`std::chrono::steady_clock` when unavailable. Later raw-clock failures raise
-`std::system_error`; the timer never mixes clock domains within an interval.
-The clock has no device-side role and does not replace CUDA event timing.
-
-All production host timing sites and benchmark wrapper totals use this clock.
-The timing probe deliberately retains separate diagnostic clock snapshots.
-Benchmark stderr and study/probe run.txt identify the selected host source.
-See [Timing diagnostics](12-timing.md) for the motivation and acceptance checks.
+Production host intervals use std::chrono::steady_clock on every platform.
+CLOCK_MONOTONIC_RAW remains diagnostic only. Availability and agreement with
+CUDA events do not establish physical-time accuracy. A requested sleep is not
+an independent time standard, so no automatic sleep-based clock selection or
+rescaling is performed. Historical RAW totals must retain their clock labels.
 
 ## Phase 7 PDE engine
 

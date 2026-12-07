@@ -297,7 +297,7 @@ New PDE tests cover Black-Scholes refinement, American trees, grid obstacles,
 PSOR residuals and nonconvergence, separate time/domain refinement, negative
 rates, deterministic cases, malformed inputs and independent policy comparisons.
 GPU differential tests cover mixed batches, non-power-of-two systems, tiny
-systems and workspace grow/shrink reuse. Target GPU execution is still pending.
+systems and workspace grow/shrink reuse. The target CUDA 12.6 GPU tests and PDE device checks passed.
 
 ```bash
 ./build.sh test -R Pde
@@ -311,3 +311,21 @@ The existing validation runner does not yet select the PDE suite for its focused
 sanitizer passes; use these explicit commands. PDE residuals are numerical
 consistency diagnostics, not MC standard errors or certified price error bounds.
 See [PDE pricing](10-pde.md) for scopes, tolerances and convergence limitations.
+
+## Steady-clock revision
+
+Production host intervals use std::chrono::steady_clock on every platform.
+CLOCK_MONOTONIC_RAW remains diagnostic only. Availability and agreement with
+CUDA events do not establish physical-time accuracy. A requested sleep is not
+an independent time standard, so no automatic sleep-based clock selection or
+rescaling is performed. Historical RAW totals must retain their clock labels.
+
+The former RAW-based follow-up passed execution checks, but did not establish
+absolute clock accuracy. Returning totals to steady may restore kernel_gt_total
+flags on the affected WSL machine. Retain those flags rather than hiding them.
+The new live test compares enclosing steady-clock read windows across actual
+elapsed intervals. It is a consistency test, not physical clock calibration.
+
+Rebuild and run ./build.sh check, then repeat the timing probe and a benchmark.
+The clock-only prediction under the prior ratio is about 8.33% lower than RAW,
+but real reruns vary. Do not rescale old CSVs or impose this as a speedup gate.

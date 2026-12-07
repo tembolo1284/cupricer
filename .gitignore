@@ -84,3 +84,7 @@ __pycache__/
 
 # Generated timing diagnostics
 timing-probe-*/
+
+# Generated root PDE output
+/pde-*.csv
+/*-notes.txt

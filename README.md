@@ -57,7 +57,6 @@ background makes the material useful:
 
 ## What comes next
 
-The next planned extension is a validated martingale dual upper bound alongside
-independent policy valuation. This would estimate a primal-dual gap for a specified
-Bermudan exercise schedule. It is not implemented yet; current tree and PDE
-comparisons are numerical references, not certified price bounds.
+Planned: Bermudan dual bounds, a C ABI and ferrumquant adapter, then
+forward/discounting foundations and SABR calibration. See
+[Next steps](docs/13-next_steps.md) for scope and acceptance criteria.

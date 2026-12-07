@@ -1,3 +1,4 @@
+#include <thread>
 #include "qmc/detail/host_clock.hpp"
 #include "qmc/detail/timing_probe.hpp"
 
@@ -77,7 +78,7 @@ TEST(HostClock, KnownDurationsPreserveSubMillisecondPrecision) {
         1e-12);
 }
 
-TEST(HostClock, PortableFallbackConvertsSteadyIntervals) {
+TEST(HostClock, SteadyConversionPreservesIntervals) {
     const auto a=std::chrono::steady_clock::time_point{};
     const auto b=a+std::chrono::microseconds(1250);
 
@@ -92,9 +93,8 @@ TEST(HostClock, SourceIsStableAndReadsAreMonotonic) {
     using Clock=qmc::detail::HostClock;
 
     const auto source=Clock::source();
-    EXPECT_TRUE(
-        source=="CLOCK_MONOTONIC_RAW" ||
-        source=="std::chrono::steady_clock");
+    EXPECT_EQ(source,"std::chrono::steady_clock");
+    EXPECT_FALSE(Clock::uses_raw());
 
     auto previous=Clock::now();
 
@@ -103,5 +103,32 @@ TEST(HostClock, SourceIsStableAndReadsAreMonotonic) {
         EXPECT_GE(current,previous);
         EXPECT_EQ(Clock::source(),source);
         previous=current;
+    }
+}
+
+TEST(HostClock, LiveIntervalsFitEnclosingSteadyClockReadWindows) {
+    using Clock=qmc::detail::HostClock;
+    using Steady=std::chrono::steady_clock;
+
+    for (unsigned trial=0;trial<3;++trial) {
+        const auto s0=Steady::now();
+        const auto h0=Clock::now();
+        const auto s1=Steady::now();
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+        const auto s2=Steady::now();
+        const auto h1=Clock::now();
+        const auto s3=Steady::now();
+
+        const double measured=qmc::detail::host_elapsed_ms(h0,h1);
+        const double lower=std::chrono::duration<double,std::milli>(
+            s2-s1).count();
+        const double upper=std::chrono::duration<double,std::milli>(
+            s3-s0).count();
+
+        // Check elapsed clock consistency, not an assumed exact sleep.
+        EXPECT_GE(measured,lower-.001);
+        EXPECT_LE(measured,upper+.001);
     }
 }

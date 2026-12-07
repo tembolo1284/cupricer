@@ -1,2 +1,0 @@
-psor_first_price=6.08745591857 residual=5.06064212757e-11 max_iterations=10
-bermudan_first_policy=6.01269338381 conditional_se=0.0184208913938 exercise_intervals=8 host_clock=CLOCK_MONOTONIC_RAW

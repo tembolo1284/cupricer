@@ -211,9 +211,8 @@ and neither wins every latency comparison.
 
 ## Host clock selection update
 
-Host elapsed times now use the shared timer in `detail/host_clock.hpp`, selecting
-Linux `CLOCK_MONOTONIC_RAW` when available with a steady-clock fallback.
-CUDA kernel intervals remain event-based. The timing probe still reads all its
-diagnostic clocks separately; it does not conceal the observed discrepancy.
-The earlier generic description of host timing should be read with this clock
-selection in mind. See [Timing diagnostics](12-timing.md) for the measurements.
+Production host intervals use std::chrono::steady_clock on every platform.
+CLOCK_MONOTONIC_RAW remains diagnostic only. Availability and agreement with
+CUDA events do not establish physical-time accuracy. A requested sleep is not
+an independent time standard, so no automatic sleep-based clock selection or
+rescaling is performed. Historical RAW totals must retain their clock labels.

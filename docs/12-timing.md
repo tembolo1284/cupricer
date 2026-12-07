@@ -55,33 +55,11 @@ not establish the cause of the earlier large slowdown later in a full study.
 
 ## Shared production host clock
 
-`include/qmc/detail/host_clock.hpp` selects Linux `CLOCK_MONOTONIC_RAW` when its
-initial read succeeds. Otherwise it uses `std::chrono::steady_clock`. Selection
-is fixed for the process and shared by the pricing engines and benchmark totals.
-
-Linux's raw clock avoids frequency adjustments applied to the adjusted monotonic
-clock. This distinction motivates its use here; raw does not mean independently
-certified physical time on every virtualized machine.
-
-A later raw-clock read failure raises `std::system_error`. The timer never switches
-between unrelated epochs within an interval. CUDA runtime failures retain their
-existing handling. No result structure or pricing estimator changes.
-
-CPU pricing, CPU risk, Bermudan training/valuation, GPU host totals and fresh-call
-benchmark wrappers use the shared clock. CUDA event kernel timing is unchanged.
-The probe deliberately retains its separate steady, wall and raw snapshots.
-
-Benchmark programs print `host_clock=...` to stderr, preserving their CSV schemas:
-
-```bash
-./build.sh risk 1000000 8 5 304 > risk.csv 2> risk-metadata.txt
-./build.sh benchmark 1000000 64 8 5 > paths.csv 2> paths-metadata.txt
-./build.sh run reductions 1000000 5 > reductions.csv 2> reductions-metadata.txt
-```
-
-Study and timing-probe directories store `host_clock` in run.txt. Older studies
-without this field used the preceding steady-clock implementation. Do not compare
-old and new host timings as if their clock sources were identical.
+Production host intervals use std::chrono::steady_clock on every platform.
+CLOCK_MONOTONIC_RAW remains diagnostic only. Availability and agreement with
+CUDA events do not establish physical-time accuracy. A requested sleep is not
+an independent time standard, so no automatic sleep-based clock selection or
+rescaling is performed. Historical RAW totals must retain their clock labels.
 
 ## Build and run the probe
 
@@ -196,3 +174,21 @@ other active GPU work; do not change clocks or power limits for the first check.
 - [CUDA event API](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-runtime-api/group__CUDART__EVENT.html)
 - [CUDA timing guidance](https://docs.nvidia.com/cuda/archive/12.6.0/cuda-c-best-practices-guide/index.html#timing)
 - [NVIDIA-SMI documentation](https://docs.nvidia.com/deploy/nvidia-smi/index.html)
+
+## Steady-clock revision
+
+Production host intervals use std::chrono::steady_clock on every platform.
+CLOCK_MONOTONIC_RAW remains diagnostic only. Availability and agreement with
+CUDA events do not establish physical-time accuracy. A requested sleep is not
+an independent time standard, so no automatic sleep-based clock selection or
+rescaling is performed. Historical RAW totals must retain their clock labels.
+
+The former RAW-based follow-up passed execution checks, but did not establish
+absolute clock accuracy. Returning totals to steady may restore kernel_gt_total
+flags on the affected WSL machine. Retain those flags rather than hiding them.
+The new live test compares enclosing steady-clock read windows across actual
+elapsed intervals. It is a consistency test, not physical clock calibration.
+
+Rebuild and run ./build.sh check, then repeat the timing probe and a benchmark.
+The clock-only prediction under the prior ratio is about 8.33% lower than RAW,
+but real reruns vary. Do not rescale old CSVs or impose this as a speedup gate.

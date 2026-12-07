@@ -248,20 +248,11 @@ modes, output files, calibration and optional telemetry.
 
 ## Host clock metadata
 
-The shared host timer selects Linux `CLOCK_MONOTONIC_RAW` when available and
-otherwise uses `std::chrono::steady_clock`. The selection remains fixed within
-the process. CUDA events continue to measure GPU kernel intervals.
-
-Keep benchmark clock metadata alongside the CSV:
-
-```bash
-./build.sh risk 1000000 8 5 304 > risk.csv 2> risk-metadata.txt
-./build.sh benchmark 1000000 64 8 5 > paths.csv 2> paths-metadata.txt
-./build.sh run reductions 1000000 5 > reductions.csv 2> reductions-metadata.txt
-```
-
-Study and timing-probe directories record `host_clock` in run.txt.
-See [Timing diagnostics](12-timing.md) before comparing old and new host timings.
+Production host intervals use std::chrono::steady_clock on every platform.
+CLOCK_MONOTONIC_RAW remains diagnostic only. Availability and agreement with
+CUDA events do not establish physical-time accuracy. A requested sleep is not
+an independent time standard, so no automatic sleep-based clock selection or
+rescaling is performed. Historical RAW totals must retain their clock labels.
 
 ## American PDE demo
 
