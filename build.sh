@@ -25,6 +25,7 @@ Commands:
   bermudan [ARGS...]        Run the early-exercise demo; does not build
   study [ARGS...]           Run exercise convergence studies; does not build
   timing [ARGS...]          Run GPU clock diagnostics; does not build
+  pde [ARGS...]             Run the American PDE demo; does not build
   clean                     Clean outputs, retaining CMake configuration
   help                      Show this help
 
@@ -178,6 +179,7 @@ run_target() {
         bermudan) executable=bermudan_demo ;;
         study) executable=exercise_study ;;
         timing) executable=timing_probe ;;
+        pde) executable=pde_demo ;;
         *) fail "Unknown run target: $target" ;;
     esac
 
@@ -185,8 +187,9 @@ run_target() {
           "$target" != benchmark &&
           "$target" != risk &&
           "$target" != bermudan &&
-          "$target" != study ]]; then
-        fail "CPU-only mode provides benchmark, risk, bermudan, and study targets."
+          "$target" != study &&
+          "$target" != pde ]]; then
+        fail "CPU-only mode provides benchmark, risk, bermudan, study, and pde targets."
     fi
 
     [[ -x "$BUILD_DIR/$executable" ]] ||
@@ -248,6 +251,9 @@ case "$COMMAND" in
         ;;
     timing)
         run_target timing "$@"
+        ;;
+    pde)
+        run_target pde "$@"
         ;;
     test)
         need ctest

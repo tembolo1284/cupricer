@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(cuda_mc_pricer VERSION 0.6.1 LANGUAGES CXX)
+project(cuda_mc_pricer VERSION 0.7.0 LANGUAGES CXX)
 
 option(QMC_ENABLE_CUDA "Build CUDA pricing and benchmarks" ON)
 
@@ -243,3 +243,5 @@ if(BUILD_TESTING)
     gtest_discover_tests(test_paths_gpu)
   endif()
 endif()
+
+include(cmake/Phase7.cmake)

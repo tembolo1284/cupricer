@@ -161,7 +161,7 @@ setup. Phase 5 tests and all four tools also passed on the Bermudan GPU suite.
 Optimized/reference checks cover every metric, paired/unpaired sampling, reductions,
 partial blocks, maximum batch capacity, mixed-model fallback, and several seeds.
 CPU observation checks also verify RNG consumption and portfolio standard errors.
-See [Validation](validation.md) for execution and profiling instructions.
+See [Validation](11-validation.md) for execution and profiling instructions.
 
 Shared payoff code means CPU/GPU agreement is insufficient by itself.
 Statistical gates retain a nonzero false-alarm probability.
@@ -233,9 +233,32 @@ must not be pooled as independent evidence.
 The runner separates aligned tree refinement from exercise-date refinement and
 writes policy rows, across-replica summaries, tree references and run metadata to
 a fresh directory. It marks completion only after CSV files close successfully.
-See [Convergence](convergence.md) for schedules, variance diagnostics and timing
-limits. The American obstacle-PDE reference is reserved for Phase 7.
+See [Convergence](09-convergence.md) for schedules, variance diagnostics and timing
+limits. The American obstacle-PDE reference is documented in [PDE pricing](10-pde.md).
 
 The Phase 6 target CUDA 12.6 CTest suite and quick CPU/GPU studies across all
 preset cases passed. Full convergence experiments remain distinct from these
-execution checks and from the future obstacle-PDE validation.
+execution checks and from the separate obstacle-PDE validation.
+
+## Shared host elapsed-time source
+
+`detail/host_clock.hpp` owns the process-wide elapsed-time clock selection.
+On Linux it probes `CLOCK_MONOTONIC_RAW` once, falling back to
+`std::chrono::steady_clock` when unavailable. Later raw-clock failures raise
+`std::system_error`; the timer never mixes clock domains within an interval.
+The clock has no device-side role and does not replace CUDA event timing.
+
+All production host timing sites and benchmark wrapper totals use this clock.
+The timing probe deliberately retains separate diagnostic clock snapshots.
+Benchmark stderr and study/probe run.txt identify the selected host source.
+See [Timing diagnostics](12-timing.md) for the motivation and acceptance checks.
+
+## Phase 7 PDE engine
+
+`qmc/pde.hpp` exposes CPU scalar/batch pricing and a retained `PdeWorkspace`.
+`detail/pde_math.hpp` shares grid coefficients and boundary formulas, while
+`src/pde.cpp` uses Thomas and PSOR and `src/pde.cu` uses cuSPARSE batched solves.
+`cmake/Phase7.cmake` attaches these sources, tests and the demo to existing targets.
+The CPU batch is serial. CUDA batches complete independent PDE systems sharing
+space/time counts, with separate model parameters, exercise styles and domains.
+See [PDE pricing](10-pde.md) for obstacle updates, ownership, residuals and limitations.

@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/risk.hpp"
 #include "qmc/detail/risk_sample.hpp"
 #include "qmc/detail/european_risk.hpp"
@@ -259,7 +260,7 @@ struct RiskWorkspace::Impl {
         const Evaluation& evaluation,
         bool aggregate
     ) {
-        const auto begin = std::chrono::steady_clock::now();
+        const auto begin = qmc::detail::HostClock::now();
 
         int current{};
         CUDA_CHECK(cudaGetDevice(&current));
@@ -442,7 +443,7 @@ struct RiskWorkspace::Impl {
 
         result.total_ms =
             std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - begin
+                qmc::detail::HostClock::now() - begin
             ).count();
 
         return result;

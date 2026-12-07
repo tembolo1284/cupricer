@@ -89,7 +89,8 @@ The final optional metric filter is one of `all`, `price`, `fd-delta`, `fd-gamma
 Compare `gpu-reference` with `gpu-batch` for the same portfolio workload, seed,
 path count, block count, and metric. Compare `gpu-batch-marginals` with
 `gpu-individual` for marginal launch batching. Portfolio fields in those two
-marginal-only rows are intentionally NaN.
+marginal-only rows are intentionally NaN: marginal standard errors do not
+recover the cross-contract covariance needed for portfolio uncertainty.
 
 The CSV records requested blocks. Actual blocks are capped for tiny workloads.
 Use a quiet machine, Release builds, warm-ups, and multiple timing repetitions.
@@ -156,7 +157,7 @@ above. A separate complete build compiled and linked with NVCC 13.0/GCC 14.
 The target CUDA 12.6 runtime results, rather than that compilation alone, establish
 the validated project setup.
 
-The standalone [CUDA basics example](cuda_basics.md) is a separate teaching program.
+The standalone [CUDA basics example](02-cuda_basics.md) is a separate teaching program.
 Its execution and sanitizer checks are not included in the pricing validation
 runner. Use the commands in that tutorial to check it on the target machine.
 
@@ -226,7 +227,7 @@ compiled and linked with NVCC 13.0/GCC 14.
 
 These checks do not establish convergence of every configuration or certify
 policy optimality. Full GPU studies remain a separate numerical experiment.
-See [Convergence](convergence.md) for fresh-seed confirmation and the distinction
+See [Convergence](09-convergence.md) for fresh-seed confirmation and the distinction
 between conditional SE, training variation and policy bias.
 No American obstacle-PDE reference is included in Phase 6.
 
@@ -238,7 +239,7 @@ not a deterministic bound. Conditional SE and policy/tree differences do not
 provide a certified price sandwich. The current implementation supplies no dual
 upper bound. Future bound reporting must validate the martingale construction,
 sampling design and endpoint uncertainty; see
-[Early exercise](early_exercise.md#optional-future-primal-dual-bounds).
+[Early exercise](08-early_exercise.md#optional-future-primal-dual-bounds).
 
 ## Timing-probe checks
 
@@ -254,7 +255,59 @@ discrepancies: the probe records them as diagnostic evidence. Price/SE repetitio
 failures still cause a nonzero probe exit status.
 
 This follow-up does not modify the pricing kernel or replace a reported timer.
-Its target GPU execution remains to be checked. Host tests and compile/link checks
-are separate from that execution. See [Timing diagnostics](timing.md) for the
+The original timing probe passed target execution checks. Host tests and compile/link checks
+are separate from that execution. See [Timing diagnostics](12-timing.md) for the
 five output files and the interpretation of completion versus clock agreement.
-The Phase 7 obstacle-PDE implementation has not started.
+Phase 7 adds the separate obstacle-PDE suite documented below.
+
+## Shared host-clock follow-up
+
+The preceding probe revision passed the target test suite and repeated every
+fixed-policy price and SE exactly. Both grids showed raw host intervals about
+1.0909 times the steady-clock intervals. CUDA event intervals fit inside the
+raw host wrapper within the probe's diagnostic allowance, including all measured
+64-interval calls. This is evidence of clock disagreement, not proof of its cause.
+
+The new shared timer is used by CPU/GPU pricing, risk, Bermudan training and
+valuation, and benchmark wrapper totals. Tests cover duration conversion, the
+portable fallback conversion and monotonic reads. The diagnostic probe retains
+its original steady, wall and raw readings. Its total-versus-wrapper check now
+uses the selected production clock, and run.txt identifies that clock.
+
+Run the target checks after rebuilding:
+
+```bash
+./build.sh build -DBUILD_TESTING=ON &&
+./build.sh test &&
+./build.sh timing 262144 20 3 128 &&
+./build.sh timing 262144 20 3 0
+```
+
+The shared-clock migration passed the target execution checks. Do not reinterpret an older
+validation result as acceptance of this revision. No speed threshold or clock
+rescaling is introduced. See [Timing diagnostics](12-timing.md) for interpretation.
+
+## Phase 7 PDE checks
+
+The preceding shared-clock follow-up passed all target tests, both grid probes
+and price/SE repeatability. Corrected totals accommodated every measured kernel
+interval. The separate steady-clock rate discrepancy remains observable.
+
+New PDE tests cover Black-Scholes refinement, American trees, grid obstacles,
+PSOR residuals and nonconvergence, separate time/domain refinement, negative
+rates, deterministic cases, malformed inputs and independent policy comparisons.
+GPU differential tests cover mixed batches, non-power-of-two systems, tiny
+systems and workspace grow/shrink reuse. Target GPU execution is still pending.
+
+```bash
+./build.sh test -R Pde
+compute-sanitizer --tool memcheck --error-exitcode 1 ./build-cuda126/test_pde_gpu
+compute-sanitizer --tool initcheck --error-exitcode 1 ./build-cuda126/test_pde_gpu
+compute-sanitizer --tool racecheck --error-exitcode 1 ./build-cuda126/test_pde_gpu
+compute-sanitizer --tool synccheck --error-exitcode 1 ./build-cuda126/test_pde_gpu
+```
+
+The existing validation runner does not yet select the PDE suite for its focused
+sanitizer passes; use these explicit commands. PDE residuals are numerical
+consistency diagnostics, not MC standard errors or certified price error bounds.
+See [PDE pricing](10-pde.md) for scopes, tolerances and convergence limitations.

@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/bermudan.hpp"
 #include "qmc/detail/bermudan_sample.hpp"
 #include "qmc/detail/cpu_normal.hpp"
@@ -13,7 +14,7 @@
 
 namespace qmc {
 namespace {
-using Clock=std::chrono::steady_clock;
+using Clock=qmc::detail::HostClock;
 double elapsed(Clock::time_point start) {
     return std::chrono::duration<double,std::milli>(Clock::now()-start).count();
 }

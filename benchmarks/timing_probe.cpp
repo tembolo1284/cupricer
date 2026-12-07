@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/bermudan.hpp"
 #include "qmc/detail/exercise_study.hpp"
 #include "qmc/detail/timing_probe.hpp"
@@ -202,7 +203,7 @@ int main(int argc,char** argv) {
         auto calibrations=output(directory/"calibration.csv");
         auto meta=output(directory/"run.txt");
 
-        meta<<"probe_version=1\npaths="<<paths
+        meta<<"probe_version=2\npaths="<<paths
             <<"\nrepetitions="<<repetitions
             <<"\nwarmups="<<warmups
             <<"\nblocks_requested="<<blocks
@@ -220,6 +221,7 @@ int main(int argc,char** argv) {
             <<"\nraw_available="
             <<detail::host_stamp().raw_available<<'\n';
 
+        meta<<"host_clock="<<qmc::detail::HostClock::source()<<'\n';
 #ifdef __VERSION__
         meta<<"compiler="<<__VERSION__<<'\n';
 #endif
@@ -239,7 +241,7 @@ int main(int argc,char** argv) {
             <<"mode,exercise_intervals,count,repeat_mismatches,"
             <<"kernel_gt_reported_total,material_kernel_gt_steady,"
             <<"material_kernel_gt_raw,"
-            <<"material_reported_total_gt_wrapper\n";
+            <<"material_reported_total_gt_selected_wrapper\n";
 
         calibrations
             <<"phase,sample,requested_sleep_ms,"
@@ -402,8 +404,9 @@ int main(int argc,char** argv) {
                     raw_gt+=s.host.raw_ms &&
                         detail::materially_larger(
                             s.result.kernel_ms,*s.host.raw_ms);
-                    total_gt+=detail::materially_larger(
-                        s.result.total_ms,s.host.steady_ms);
+                    total_gt+=qmc::detail::HostClock::uses_raw()
+                    ? (s.host.raw_ms && detail::materially_larger(s.result.total_ms,*s.host.raw_ms))
+                    : detail::materially_larger(s.result.total_ms,s.host.steady_ms);
 
                     metrics[0].push_back(s.result.kernel_ms);
                     metrics[1].push_back(s.result.total_ms);

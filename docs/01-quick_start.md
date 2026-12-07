@@ -116,14 +116,9 @@ For finite differences, `analytic_target` is the matching analytical
 finite-difference stencil, not the exact derivative.
 `z` measures sampling deviation from that target.
 
-`gpu-reference` forces the generic portfolio kernel. `gpu-batch` uses the
-optimized European kernel, including a portfolio observation row.
-`gpu-batch-marginals` and `gpu-individual` compare the same marginal
-workload. Their portfolio fields are NaN because covariance is not
-recovered from marginal SEs.
-
-Compare those two rows for launch batching rather than comparing
-unequal aggregate workloads.
+Compare `gpu-reference` with `gpu-batch`, and `gpu-batch-marginals` with
+`gpu-individual`, for matched workloads. See [Validation](11-validation.md#performance-comparison)
+for the canonical benchmark-label and intentional-NaN explanation.
 
 Phase 2 `mc_benchmark` retains `std::mt19937_64` as its serial CPU baseline.
 Path and risk CPU engines use Random123 Philox.
@@ -144,7 +139,7 @@ bash scripts/validate.sh --cpu --benchmark --bermudan
 The runner builds with tests enabled, runs the suite, optionally runs all four
 Compute Sanitizer tools, and checks benchmark fields and analytical z-scores.
 Logs go to a timestamped validation directory. Missing sanitizer tools cause a
-clear failure rather than a silent skip. See [Validation](validation.md).
+clear failure rather than a silent skip. See [Validation](11-validation.md).
 
 ## Diagnostics and profiling
 
@@ -201,7 +196,7 @@ The training value is diagnostic. The reported valuation interval conditions on
 one policy and does not cover policy approximation, training uncertainty, or tree
 error. Do not interpret a policy/tree difference as a pure sampling z-score.
 
-See [Early exercise](early_exercise.md) for custom schedules and API examples.
+See [Early exercise](08-early_exercise.md) for custom schedules and API examples.
 
 ## Exercise-policy convergence studies
 
@@ -228,9 +223,9 @@ For fresh follow-up streams and a named output directory:
 
 These are numerical studies with diagnostic timings, not a warmed speed benchmark.
 The default seed pairs are reused across configurations, so duplicate configurations
-must not be pooled as independent evidence. See [Convergence](convergence.md) for
+must not be pooled as independent evidence. See [Convergence](09-convergence.md) for
 profiles, physical exercise dates, output columns and uncertainty interpretation.
-The American obstacle-PDE implementation is reserved for Phase 7.
+The Phase 7 American obstacle-PDE demo is documented below.
 
 ## GPU timing diagnostics
 
@@ -248,5 +243,37 @@ CPU-only builds.
 The probe reuses frozen policies at eight and 64 exercise intervals. It compares
 the existing reported times with wrapper host clocks and optional outer CUDA
 events. Timing flags are recorded without clamping measurements or failing the
-probe solely because clocks disagree. See [Timing diagnostics](timing.md) for
+probe solely because clocks disagree. See [Timing diagnostics](12-timing.md) for
 modes, output files, calibration and optional telemetry.
+
+## Host clock metadata
+
+The shared host timer selects Linux `CLOCK_MONOTONIC_RAW` when available and
+otherwise uses `std::chrono::steady_clock`. The selection remains fixed within
+the process. CUDA events continue to measure GPU kernel intervals.
+
+Keep benchmark clock metadata alongside the CSV:
+
+```bash
+./build.sh risk 1000000 8 5 304 > risk.csv 2> risk-metadata.txt
+./build.sh benchmark 1000000 64 8 5 > paths.csv 2> paths-metadata.txt
+./build.sh run reductions 1000000 5 > reductions.csv 2> reductions-metadata.txt
+```
+
+Study and timing-probe directories record `host_clock` in run.txt.
+See [Timing diagnostics](12-timing.md) before comparing old and new host timings.
+
+## American PDE demo
+
+```bash
+./build.sh build -DBUILD_TESTING=ON
+./build.sh test -R Pde
+./build.sh pde 256 512 16 > pde.csv 2> pde-notes.txt
+./build.sh --cpu pde 256 512 16 > pde-cpu.csv 2> pde-cpu-notes.txt
+```
+
+Arguments are space intervals, full time steps and batch size. Build the CPU
+profile first if using it. The demo prints European/American comparisons, a CPU
+PSOR check and independent Bermudan-policy diagnostics. CUDA builds also report
+a warmed, reused-workspace GPU batch. See [PDE pricing](10-pde.md) for refinement
+commands and the meaning of device versus total time. Run/test do not rebuild.

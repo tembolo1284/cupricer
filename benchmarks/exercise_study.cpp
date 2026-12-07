@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/detail/exercise_study.hpp"
 
 #ifdef QMC_WITH_CUDA
@@ -224,6 +225,7 @@ int main(int argc, char** argv) {
             <<"\nhardware_concurrency="<<std::thread::hardware_concurrency()
             <<"\nseed_base="<<seed_base<<"\nreplicates="<<profile.replicates<<"\nvaluation_paths="<<profile.valuation_paths
             <<"\nantithetic=1\ncontract_grid=64\ngpu="<<gpu_description<<'\n';
+        meta<<"host_clock="<<qmc::detail::HostClock::source()<<'\n';
 #ifdef __VERSION__
         meta<<"compiler="<<__VERSION__<<'\n';
 #endif

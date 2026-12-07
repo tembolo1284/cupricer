@@ -24,7 +24,7 @@ Price is the sample mean of discounted observations.
 Standard error is sample standard deviation divided by the square root
 of observation count.
 
-Welford updates and merges avoid cancellation in E[X^2] minus E[X]^2.
+Welford updates and merges avoid cancellation in $E[X^2]-(E[X])^2$.
 
 A 95% interval is approximately mean plus/minus 1.96 standard errors
 under a normal approximation. It is not a correctness guarantee or
@@ -195,7 +195,7 @@ The path/risk CPU engines use Random123 Philox.
 
 ## Greeks
 
-See [Greeks](greeks.md) for analytical delta/gamma/vega, stencil bias,
+See [Greeks](07-greeks.md) for analytical delta/gamma/vega, stencil bias,
 pathwise derivatives, likelihood ratios, and portfolio covariance.
 
 Greek SEs are computed from observation-level derivatives or differences,
@@ -217,7 +217,7 @@ continuation is floored at zero when making exercise decisions. Only positive
 intrinsic value can trigger early exercise.
 
 Full conventions, equations, limitations and references are in
-[Early exercise](early_exercise.md).
+[Early exercise](08-early_exercise.md).
 
 ## References
 

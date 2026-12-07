@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/paths.hpp"
 #include "qmc/detail/path_sample.hpp"
 #include "qmc/detail/moments.hpp"
@@ -196,7 +197,7 @@ struct GpuWorkspace::Impl {
 
     template<bool Warp>
     PriceResult run(const Contract& c, const MCConfig& cfg) {
-        const auto begin = std::chrono::steady_clock::now();
+        const auto begin = qmc::detail::HostClock::now();
 
         int current{};
         CUDA_CHECK(cudaGetDevice(&current));
@@ -287,7 +288,7 @@ struct GpuWorkspace::Impl {
 
         const double ms =
             std::chrono::duration<double, std::milli>(
-                std::chrono::steady_clock::now() - begin
+                qmc::detail::HostClock::now() - begin
             ).count();
 
         return {

@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/black_scholes.hpp"
 #include "qmc/pricer.hpp"
 #include "qmc/detail/moments.hpp"
@@ -20,7 +21,7 @@
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
+using Clock = qmc::detail::HostClock;
 
 double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(
@@ -278,6 +279,8 @@ void reductions(
 
 int main(int argc, char** argv) {
     try {
+        std::cerr << "host_clock=" << qmc::detail::HostClock::source() << '\n';
+
         const int paths =
             argc > 1 ? std::stoi(argv[1]) : 1'000'000;
 

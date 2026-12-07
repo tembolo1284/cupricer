@@ -148,7 +148,7 @@ Then check device memory accesses:
 
 A valid sanitizer run needs successful tool initialization and a clean tool
 summary, not just the program's PASS line. For the earlier WSL debugger-interface
-issue, see [Validation](validation.md).
+issue, see [Validation](11-validation.md).
 
 ## Connecting this to the pricer
 
@@ -161,7 +161,7 @@ those smaller records. Retaining buffers in a workspace avoids repeated allocati
 both processors; it does not move a running function between them. Project macros
 apply those annotations to shared simulation helpers.
 
-Next read [Compute model](compute_model.md), then [Tutorial](tutorial.md).
+Next read [Compute model](04-compute_model.md), then [Tutorial](05-tutorial.md).
 Try changing the example's block count or array size and confirm the output still
 passes before experimenting with a reduction or a Monte Carlo kernel.
 

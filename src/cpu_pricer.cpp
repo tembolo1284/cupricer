@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/paths.hpp"
 #include "qmc/detail/path_sample.hpp"
 #include "qmc/detail/moments.hpp"
@@ -27,7 +28,7 @@ PriceResult price_cpu(
         return {false, {}, Error::InvalidWorkerCount};
     }
 
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = qmc::detail::HostClock::now();
 
     const std::size_t observations =
         cfg.antithetic ? cfg.n_paths / 2 : cfg.n_paths;
@@ -113,7 +114,7 @@ PriceResult price_cpu(
     }
 
     const double ms = std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now() - start
+        qmc::detail::HostClock::now() - start
     ).count();
 
     return {

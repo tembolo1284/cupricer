@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/detail/mc_launch.hpp"
 #include "qmc/detail/moments.hpp"
 #include "qmc/cuda_check.hpp"
@@ -173,7 +174,7 @@ __global__ __launch_bounds__(1024) void simulate(
 
 template<class Real, bool Warp>
 MCResult run(const OptionSpec& opt, const MCConfig& cfg) {
-    const auto begin = std::chrono::steady_clock::now();
+    const auto begin = qmc::detail::HostClock::now();
 
     int device{};
     CUDA_CHECK(cudaGetDevice(&device));
@@ -256,7 +257,7 @@ MCResult run(const OptionSpec& opt, const MCConfig& cfg) {
     CUDA_CHECK(cudaEventDestroy(stop));
 
     const double elapsed = std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now() - begin
+        qmc::detail::HostClock::now() - begin
     ).count();
 
     return {

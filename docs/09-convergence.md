@@ -3,7 +3,7 @@
 Phase 6 adds `exercise_study`, a controlled experiment around the existing
 Longstaff-Schwartz trainer, independent valuation engines and CRR reference.
 It adds no pricing kernel and no American obstacle-PDE solver. That solver is
-reserved for Phase 7.
+implemented separately in Phase 7; see [PDE pricing](10-pde.md).
 
 ## Run a study
 
@@ -226,7 +226,7 @@ Policy-versus-tree differences are numerical diagnostics, not primal-dual gaps.
 A future martingale-dual implementation could assess policy quality where a tree
 reference is impractical. It would reuse parts of the policy infrastructure but
 requires a separately validated bound construction and sampling uncertainty.
-See [Primal-dual bounds](early_exercise.md#optional-future-primal-dual-bounds).
+See [Primal-dual bounds](08-early_exercise.md#optional-future-primal-dual-bounds).
 It is an optional later extension, not an implemented Phase 6 feature or a
 replacement for the Phase 7 obstacle-PDE reference.
 
@@ -255,9 +255,17 @@ For an additional check of the study's GPU calls:
   ./build-cuda126/exercise_study quick both atm-put 2
 ```
 
-The American obstacle-PDE reference, dual bounds, GPU regression and early-exercise
-Greeks remain future work. Phase 7 will add the planned independent obstacle-PDE
-reference rather than treating the finest tree here as an exact solution.
+Dual bounds, GPU regression and early-exercise Greeks remain future work.
+Phase 7 adds the independent obstacle-PDE reference; the finest tree here remains
+a numerical approximation.
 
-See [Early exercise](early_exercise.md) for policy mathematics and
-[Validation](validation.md) for the existing sanitizer workflow.
+See [Early exercise](08-early_exercise.md) for policy mathematics and
+[Validation](11-validation.md) for the existing sanitizer workflow.
+
+## Phase 7 reference is available
+
+The [American obstacle PDE](10-pde.md) adds an independent solver, with explicit
+space/time/domain refinement and a CPU PSOR cross-check. Phase 6 remains the
+Bermudan policy study; its finest tree is still an approximation. A Bermudan
+reference and an American PDE target different exercise sets. Dual bounds and
+early-exercise Greeks remain future work.

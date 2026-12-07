@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/risk.hpp"
 
 #include <algorithm>
@@ -10,6 +11,8 @@
 
 int main(int argc, char** argv) {
     try {
+        std::cerr << "host_clock=" << qmc::detail::HostClock::source() << '\n';
+
         auto arg = [&](int i, unsigned fallback) {
             if (argc <= i) {
                 return fallback;
@@ -277,7 +280,7 @@ int main(int argc, char** argv) {
 
             report(name, e, "gpu-individual", [&] {
                 const auto start =
-                    std::chrono::steady_clock::now();
+                    qmc::detail::HostClock::now();
 
                 qmc::BatchResult result;
                 result.ok = true;
@@ -302,7 +305,7 @@ int main(int argc, char** argv) {
 
                 result.total_ms =
                     std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - start
+                        qmc::detail::HostClock::now() - start
                     ).count();
 
                 // Marginal SEs do not determine portfolio covariance.

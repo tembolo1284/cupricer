@@ -104,8 +104,8 @@ device limits, not elapsed time alone.
 
 Record build flags, GPU, driver, toolkit, and configuration with results.
 
-See [Greeks](greeks.md) for formulas and
-[Quick start](quick_start.md) for commands.
+See [Greeks](07-greeks.md) for formulas and
+[Quick start](01-quick_start.md) for commands.
 
 ## Why early exercise needs a training stage
 
@@ -137,5 +137,5 @@ This saves memory and simulation work without changing the specified exercise
 contract. A future path-dependent early-exercise product would need additional
 state and a new continuation basis.
 
-See [Early exercise](early_exercise.md) for the stopping equations, tree reference,
+See [Early exercise](08-early_exercise.md) for the stopping equations, tree reference,
 policy uncertainty and American exercise-grid limits.

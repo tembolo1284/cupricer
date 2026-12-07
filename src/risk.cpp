@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/risk.hpp"
 #include "qmc/black_scholes.hpp"
 #include "qmc/detail/risk_sample.hpp"
@@ -263,7 +264,7 @@ BatchResult risk_batch_cpu(
         return r;
     }
 
-    const auto start = std::chrono::steady_clock::now();
+    const auto start = qmc::detail::HostClock::now();
 
     const auto n =
         cfg.antithetic ? cfg.n_paths / 2 : cfg.n_paths;
@@ -391,7 +392,7 @@ BatchResult risk_batch_cpu(
 
     result.total_ms =
         std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - start
+            qmc::detail::HostClock::now() - start
         ).count();
 
     return result;

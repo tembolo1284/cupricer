@@ -30,7 +30,7 @@ enclosing host calls. Identical configurations also slowed substantially later
 in those studies. The probe isolates repeatable valuation workloads and records
 multiple clocks without changing prices or rescaling measurements.
 
-The PDE implementation remains reserved for Phase 7.
+The PDE implementation is documented separately in [PDE pricing](10-pde.md).
 
 ## Observed target results
 
@@ -167,10 +167,11 @@ selection, monotonic reads and diagnostic summaries. The Python GPU smoke checke
 independently recomputes summaries and verifies repeated results. These checks
 complement the existing pricing tests; they do not replace device sanitizers.
 
-The shared-clock migration still needs the target CUDA 12.6 run. Return all five
-files from both new probe directories. Check reported total against the selected
-wrapper, kernel against raw and outer events, and fixed-policy repeatability.
-A fresh full study can then investigate the earlier temporal slowdown.
+The shared-clock follow-up passed the target CUDA 12.6 test suite. Both new
+probe grids retained exact price/SE repeatability, and every measured kernel
+interval fit inside its corrected host total. Selected-wrapper discrepancy
+counters were zero. The steady-clock rate disagreement remains visible by design.
+A fresh full study can separately investigate the earlier temporal slowdown.
 
 Do not multiply old timings by 1.0909 or quote speedups from contradictory clocks.
 Profiler and sanitizer runs alter execution conditions and serve diagnosis rather

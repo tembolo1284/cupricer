@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/paths.hpp"
 
 #include <algorithm>
@@ -11,6 +12,8 @@
 
 int main(int argc, char** argv) {
     try {
+        std::cerr << "host_clock=" << qmc::detail::HostClock::source() << '\n';
+
         const auto argument = [&](int i, unsigned fallback) {
             if (argc <= i) {
                 return fallback;
@@ -135,7 +138,7 @@ int main(int argc, char** argv) {
 #ifdef QMC_WITH_CUDA
             report(name, "gpu-fresh", [&] {
                 const auto start =
-                    std::chrono::steady_clock::now();
+                    qmc::detail::HostClock::now();
 
                 qmc::PriceResult r;
 
@@ -146,7 +149,7 @@ int main(int argc, char** argv) {
 
                 r.value.total_ms =
                     std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - start
+                        qmc::detail::HostClock::now() - start
                     ).count();
 
                 return r;

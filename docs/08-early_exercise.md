@@ -277,10 +277,10 @@ regularity conditions. Retrained finite-sample policies need not improve
 monotonically when dates are added. Separate exercise-grid, training and valuation
 studies before claiming American accuracy.
 
-Phase 6 [convergence studies](convergence.md) now automate repeated-seed,
+Phase 6 [convergence studies](09-convergence.md) now automate repeated-seed,
 training-size, basis-degree, exercise-date and aligned-tree experiments. Use their
 conditional and across-run uncertainty diagnostics before selecting defaults.
-Phase 7 will add the independent American obstacle-PDE reference. Richer policy
+Phase 7 adds the independent American obstacle-PDE reference. Richer policy
 features, dual bounds and GPU training remain future work; they must retain
 independent policy valuation.
 
@@ -291,3 +291,12 @@ independent policy valuation.
 - [Andersen and Broadie (2004), Primal-Dual Simulation](https://www.columbia.edu/~mnb2/broadie/Assets/primal_dual_ms_2004.pdf)
 - [Rogers (2002), Monte Carlo Valuation of American Options](https://doi.org/10.1111/1467-9965.02010)
 - [Cox, Ross and Rubinstein (1979), Option Pricing: A Simplified Approach](https://doi.org/10.1016/0304-405X(79)90015-1)
+
+## American PDE reference
+
+Phase 7 adds a separate American obstacle solver and CPU PSOR cross-check.
+It prices continuous exercise in the limiting PDE problem, with finite space,
+time, domain and splitting errors. The fitted Bermudan policy still acts on its
+specified dates. A PDE/policy difference therefore combines exercise-schedule,
+policy and numerical effects. See [PDE pricing](10-pde.md).
+The martingale dual upper bound remains a separate future extension.

@@ -25,8 +25,8 @@ C++20/CUDA Monte Carlo pricing and risk under constant-parameter GBM.
   with aligned tree refinement and separate conditional/across-run diagnostics.
 
 The path/risk engines use double precision. Phase 2 retains float payoff
-arithmetic with double statistics, its serial `std::mt19937_64` baseline,
-and CUB/Thrust benchmarks.
+arithmetic with double statistics and CUB/Thrust benchmarks.
+See [Financial mathematics](docs/03-financial_math.md) for RNG choices.
 
 There are no dividends, rebates, knock-ins, or continuous lookbacks.
 Early exercise supports vanilla calls and puts through a separate API.
@@ -53,23 +53,23 @@ Run, test, benchmark, risk, bermudan, study, and timing do not rebuild automatic
 
 Phases 4 and 5 passed the target CUDA 12.6 test suite and all four Compute
 Sanitizer tools on the optimized risk and Bermudan GPU suites. The risk benchmark
-checks and independent Bermudan demo also completed. See [Validation](docs/validation.md).
+checks and independent Bermudan demo also completed. See [Validation](docs/11-validation.md).
 
 CTest lists the current tests without a count embedded in documentation.
 
 ## Documentation
 
-- [CUDA basics](docs/cuda_basics.md): first NVIDIA Runtime API program.
-- [Compute model](docs/compute_model.md): CPU/GPU scheduling, RNG and precision.
-- [Quick start](docs/quick_start.md): profiles, tests, benchmarks, profiling.
-- [Architecture](docs/architecture.md): APIs, ownership, randomness, timing.
-- [CUDA tutorial](docs/tutorial.md): simulation, threads, reductions, performance.
-- [Financial mathematics](docs/financial_math.md): products and estimators.
-- [Greeks](docs/greeks.md): derivatives, bump bias, covariance, and examples.
-- [Early exercise](docs/early_exercise.md): trees, regression, independent valuation, limitations.
-- [Convergence](docs/convergence.md): exercise studies, outputs, uncertainty and seed allocation.
-- [Timing diagnostics](docs/timing.md): warmup, frozen policies, clock checks and telemetry.
-- [Validation](docs/validation.md): reference checks, sanitizers, and performance acceptance.
+- [CUDA basics](docs/02-cuda_basics.md): first NVIDIA Runtime API program.
+- [Compute model](docs/04-compute_model.md): CPU/GPU scheduling, RNG and precision.
+- [Quick start](docs/01-quick_start.md): profiles, tests, benchmarks, profiling.
+- [Architecture](docs/06-architecture.md): APIs, ownership, randomness, timing.
+- [CUDA tutorial](docs/05-tutorial.md): simulation, threads, reductions, performance.
+- [Financial mathematics](docs/03-financial_math.md): products and estimators.
+- [Greeks](docs/07-greeks.md): derivatives, bump bias, covariance, and examples.
+- [Early exercise](docs/08-early_exercise.md): trees, regression, independent valuation, limitations.
+- [Convergence](docs/09-convergence.md): exercise studies, outputs, uncertainty and seed allocation.
+- [Timing diagnostics](docs/12-timing.md): warmup, frozen policies, clock checks and telemetry.
+- [Validation](docs/11-validation.md): reference checks, sanitizers, and performance acceptance.
 
 ## Dependencies
 
@@ -101,10 +101,10 @@ cuRAND, CUB, and Thrust come from the selected CUDA Toolkit.
    policies, training-size and basis sweeps, independent replicas, nested exercise
    schedules, and aligned tree refinement. Target tests and quick CPU/GPU studies
    passed. Full ATM-put runs support the numerical comparisons; their timing
-   anomalies motivate the separate diagnostic probe, pending target execution.
-7. American obstacle-PDE reference. Planned: Crank-Nicolson with cuSPARSE
-   tridiagonal solves or cyclic reduction, obstacle treatment and convergence
-   checks against trees and independent policy valuation.
+   anomalies motivate the separate diagnostic probe. The shared-clock follow-up passed target checks.
+7. American obstacle-PDE reference. Implemented: Crank-Nicolson with
+   Rannacher startup, IT splitting, CPU PSOR and batched cuSPARSE solves.
+   Target GPU execution and sanitizer checks remain pending.
 8. Optional primal-dual bounds using a validated martingale construction and
    independent policy valuation. Not implemented; tree differences are not dual
    gaps and finite MC endpoints require statistical uncertainty.
@@ -116,3 +116,19 @@ Input errors return result errors; CUDA runtime failures currently abort.
 
 Reported standard errors describe sampling uncertainty, not bias
 or model error. Bermudan SEs additionally condition on the frozen fitted policy.
+
+## Host elapsed-time clock
+
+Host timings now use Linux `CLOCK_MONOTONIC_RAW` when available, otherwise
+`std::chrono::steady_clock`. CUDA kernel timings still use CUDA events.
+Benchmark programs print `host_clock=...` on stderr; study and timing-probe runs
+store it in run.txt. See [Timing diagnostics](docs/12-timing.md) for the observed
+clock discrepancy and the follow-up commands. The shared-clock follow-up passed the target CUDA 12.6 tests and both probe grids.
+
+## Phase 7: American obstacle PDE
+
+European and American vanilla PDE pricing is implemented with Rannacher startup,
+Crank-Nicolson stepping, CPU Thomas/Ikonen-Toivanen splitting, an independent CPU
+PSOR cross-check, and batched cuSPARSE CUDA solves. Read [PDE pricing](docs/10-pde.md)
+for assumptions, convergence experiments and target validation commands.
+GPU execution of this new phase remains pending; earlier GPU passes do not cover it.

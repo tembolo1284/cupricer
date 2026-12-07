@@ -5,7 +5,7 @@ The hardware schedules the work differently, while supported comparisons target
 the same mathematical quantity. Random draws, floating-point arithmetic and
 reduction order can differ.
 
-Start with [CUDA basics](cuda_basics.md) if threads, kernels and device memory
+Start with [CUDA basics](02-cuda_basics.md) if threads, kernels and device memory
 are new. This document explains how those ideas appear in this project.
 
 ## Why keep both backends?
@@ -100,8 +100,9 @@ establishes correctness on its own.
 
 ## Random numbers
 
-CPU path/risk and Bermudan simulation use Random123 Philox with the seed as key and observation/draw
-indices in the counter. Box-Muller transforms open-interval uniforms into normals.
+CPU path/risk and Bermudan simulation use Random123 Philox with the seed as
+key and observation/draw indices in the counter. Box-Muller transforms
+open-interval uniforms into normals.
 
 Earlier GPU pricing/risk kernels use cuRAND Philox subsequences indexed by thread.
 A thread consumes its stream across its grid-stride observations. Changing launch
@@ -113,7 +114,6 @@ although floating-point reduction order can still change low-order bits.
 
 Philox's counter-based construction makes explicit parallel assignment convenient.
 The cuRAND interface still exposes mutable state for counters and cached draws.
-The Phase 2 benchmark retains its serial Mersenne Twister baseline.
 Other generator families can also support parallel simulation with suitable stream
 management; Philox is the choice used here, not the only possible design.
 
@@ -124,8 +124,7 @@ streams differ, so comparisons use statistical uncertainty rather than bit equal
 ## Reductions and reproducibility
 
 Welford statistics track count, mean and the sum of squared deviations. Pairwise
-merges avoid the particularly cancellation-prone raw formula E[X squared] minus
-E[X] squared, although all floating-point methods still have rounding limits.
+merges avoid the particularly cancellation-prone raw formula $E[X^2]-(E[X])^2$, although all floating-point methods still have rounding limits.
 
 The selectable reductions in the price/risk engines are:
 
@@ -203,9 +202,18 @@ and neither wins every latency comparison.
 
 ## See also
 
-- [CUDA basics](cuda_basics.md): a first NVIDIA Runtime API program.
-- [Architecture](architecture.md): APIs, ownership and implementation files.
-- [Tutorial](tutorial.md): project simulation and reduction concepts.
-- [Financial mathematics](financial_math.md): products, uncertainty and controls.
-- [Early exercise](early_exercise.md): training and independent policy valuation.
-- [Validation](validation.md): tests, sanitizers and benchmark interpretation.
+- [CUDA basics](02-cuda_basics.md): a first NVIDIA Runtime API program.
+- [Architecture](06-architecture.md): APIs, ownership and implementation files.
+- [Tutorial](05-tutorial.md): project simulation and reduction concepts.
+- [Financial mathematics](03-financial_math.md): products, uncertainty and controls.
+- [Early exercise](08-early_exercise.md): training and independent policy valuation.
+- [Validation](11-validation.md): tests, sanitizers and benchmark interpretation.
+
+## Host clock selection update
+
+Host elapsed times now use the shared timer in `detail/host_clock.hpp`, selecting
+Linux `CLOCK_MONOTONIC_RAW` when available with a steady-clock fallback.
+CUDA kernel intervals remain event-based. The timing probe still reads all its
+diagnostic clocks separately; it does not conceal the observed discrepancy.
+The earlier generic description of host timing should be read with this clock
+selection in mind. See [Timing diagnostics](12-timing.md) for the measurements.

@@ -1,3 +1,4 @@
+#include "qmc/detail/host_clock.hpp"
 #include "qmc/bermudan.hpp"
 #include "qmc/cuda_check.hpp"
 #include "qmc/detail/bermudan_sample.hpp"
@@ -61,7 +62,7 @@ BermudanWorkspace::BermudanWorkspace() : impl_(std::make_unique<Impl>()) {}
 BermudanWorkspace::~BermudanWorkspace() = default;
 
 BermudanResult BermudanWorkspace::price(const BermudanPolicy& p, const BermudanValuationConfig& cfg) {
-    using Clock=std::chrono::steady_clock;
+    using Clock=qmc::detail::HostClock;
     const auto start=Clock::now();
     BermudanResult out;
     auto finish=[&] { out.total_ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count(); return out; };

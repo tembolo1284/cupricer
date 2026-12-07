@@ -41,7 +41,7 @@ Vega=S\phi(d_1)\sqrt T.
 $$
 
 The geometric Asian reference differentiates the lognormal formula in
-[Financial mathematics](financial_math.md).
+[Financial mathematics](03-financial_math.md).
 
 ## Common-random-number finite differences
 
@@ -169,6 +169,8 @@ for each strike. Optimized and reference results need only agree within floating
 point tolerance at fixed geometry; they need not have identical bits.
 
 Compare matched marginal workloads when measuring launch batching alone.
+See [Validation](11-validation.md#performance-comparison) for benchmark labels and
+the intentionally unavailable portfolio fields in marginal-only rows.
 
 ## Example
 
