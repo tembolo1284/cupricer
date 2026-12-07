@@ -1,22 +1,20 @@
 # Next steps
 
-## Close Phase 7
+## Completed milestones
 
-The CUDA 12.6 target passed the full suite and all four PDE device checks.
-Rebuild with the steady-clock policy and repeat one benchmark and the timing
-probe before publishing performance comparisons. Keep numerical convergence,
-memory/race safety and clock accuracy as separate claims.
+The CUDA 12.6 target passed the full test suite and all four Compute Sanitizer
+tools on the PDE and dual GPU suites. Production timings use steady_clock.
+Two independently trained ATM-put policies were checked with three valuation
+replicas each, at inner budgets 8, 32 and 128. The paired gaps narrowed and
+CPU/GPU estimates agreed statistically. See [Primal-dual bounds](14-primal_dual.md)
+for the results and limitations.
 
-## Phase 8: Bermudan primal-dual bounds
-
-CPU and CUDA implementations now use a frozen policy and a sampled
-martingale dual on the same exercise schedule, with paired endpoint/gap
-statistics and a stopped-martingale lower control. Tests and local numerical
-studies accompany the implementation. Target CUDA 12.6 execution and device
-sanitizers remain pending. See [Primal-dual bounds](14-primal_dual.md).
-
-Keep training/outer/inner streams separated. Finite endpoints need uncertainty;
-a Bermudan upper bound does not bound continuous American exercise.
+This closes the demonstrated Phase 8 validation milestone. It does not establish
+coverage for every contract, training configuration or market regime. A Bermudan
+upper bound applies to its exercise schedule, not continuous American exercise.
+Numerical convergence, memory/race safety and timing consistency remain separate
+claims. A future extension can study more exercise dates, moneyness, rates and
+training replicas without changing the meaning of the existing bounds.
 
 ## Phase 9: C ABI and ferrumquant
 

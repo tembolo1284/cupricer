@@ -1,65 +1,142 @@
 # Validation
 
-## Scope
+## Current status and scope
 
-The optimized path targets European contracts sharing spot, rate, volatility, and
-maturity. It specializes the metric and reuses terminal/bumped scenarios across
-positions within a portfolio observation. The original generic implementation
-remains available as an independent algorithmic reference and fallback. It shares
-some mathematical primitives with the optimized path, so analytical checks remain
-necessary too.
+The user reported successful completion of `./build.sh check` on the pinned
+CUDA 12.6 setup, including the full CTest suite and all four Compute Sanitizer
+tools on both the PDE and dual GPU suites. Earlier target runs also checked
+the optimized risk and Bermudan GPU suites separately.
 
-Phase 4 target-GPU validation passed its CTest suite and all four CUDA sanitizer
-checks. The optimized portfolio path improved measured runtime on that setup.
-Those measurements do not establish speedups for other hardware or workloads.
-The original CSV established a finite-difference slowdown; it did not identify its hardware
-cause. Compiler resource reports and Nsight distinguish spills, occupancy,
-instruction cost, and scheduling effects.
+The Phase 8 development CPU suite passed AddressSanitizer and
+UndefinedBehaviorSanitizer with leak detection disabled because LeakSanitizer
+cannot operate under the development tracing environment. This does not validate
+leaks. A separate CUDA build compiled and linked; target execution supplies the
+device evidence that compilation alone cannot provide.
 
-## Run on the CUDA 12.6 machine
+Numerical correctness, memory/race safety, model assumptions and performance
+are separate claims. Passing the tests does not cover every contract, market
+regime, launch configuration or floating-point magnitude.
+
+## Main target check
 
 ```bash
-chmod +x build.sh
+./build.sh check
+```
+
+This builds the project, runs the full CTest suite, then runs memcheck, initcheck,
+racecheck and synccheck on the PDE and dual GPU tests in CUDA builds. It stops
+on failure. CPU-only builds run their applicable tests without device tools.
+
+Focused commands:
+
+```bash
+./build.sh test -R Dual
+./build.sh sanitize dual
+./build.sh test -R Pde
+./build.sh sanitize pde
+```
+
+For broader focused device coverage, use `./build.sh sanitize all`. Consult
+`./build.sh help` for available suites and profiles. Compute Sanitizer must
+initialize successfully and report no errors. GoogleTests passing underneath
+a sanitizer startup failure do not count as a sanitizer pass.
+
+## Validation runner and saved logs
+
+```bash
 bash scripts/validate.sh --sanitizers --benchmark --bermudan
 ```
 
-The runner performs these steps, stopping on failure:
+The runner builds Release, runs CTest, sanitizes the optimized risk and Bermudan
+GPU suites, checks a risk benchmark and runs independent Bermudan valuation.
+Its focused sanitizer selection differs from `./build.sh check`, which selects
+PDE and dual. It saves logs and CSVs under ignored `validation-<timestamp>/`.
 
-1. Configure and build Release with tests enabled.
-2. Run the full CTest suite, including legacy pricing and Greek tests.
-3. Run memcheck, initcheck, racecheck, and synccheck on optimized risk and
-   Bermudan GPU tests, saving separate logs for each suite.
-4. Run a fixed-block risk benchmark and validate finite fields and z-scores.
-5. Run the independently valued Bermudan demo and aligned tree references.
+The runner prefers the pinned toolkit's `bin/compute-sanitizer`; override it
+with `QMC_COMPUTE_SANITIZER` if needed. Tool findings produce a nonzero exit
+status even when the test process itself returns success.
 
-It saves build, test, sanitizer, and CSV logs under `validation-<timestamp>/`.
-This directory is ignored by Git. Repetition is for timing; it does not create
-independent statistical observations.
+Repeated timing calls do not create independent statistical observations.
+Keep training, valuation and timing repetitions distinct in reports.
 
-Compute Sanitizer comes from CUDA. The runner prefers the pinned toolkit's
-`bin/compute-sanitizer`; override it with `QMC_COMPUTE_SANITIZER` if necessary.
-A tool finding errors returns a nonzero exit code even if the test process itself
-returns success. This prevents false green validation results.
+## Numerical references and differential tests
 
-## Differential tests
+European pricing and Greeks use analytical references. Finite-difference
+comparisons use analytical stencils, so agreement does not establish that a
+chosen bump has negligible truncation bias against the exact derivative.
 
-CPU tests compare individual observations with RNG replay across model scales,
-negative and positive rates, calls/puts, paired/unpaired draws, and every metric.
-They check that generator consumption is unchanged, that portfolio means and SEs
-agree, and that a known strike-crossing stencil is correct.
+Optimized European portfolio risk specializes the metric and shares terminal
+and bumped scenarios across positions. The generic path remains an algorithmic
+reference and fallback. Shared mathematical primitives mean agreement alone
+cannot prove the payoff formulas correct; analytical and known-path tests matter.
 
-GPU tests compare the optimized and generic kernels at a fixed block count.
-They cover both reductions, all metrics, seeds, partial blocks, small observation
-counts, buffer growth, maximum batch size, offset quantities, and fallback for
-mixed models/products.
+CPU differential tests replay shocks across rates, calls/puts, paired/unpaired
+draws and metrics. GPU tests compare optimized and generic paths with matched
+shocks and fixed geometry, including both reductions, partial blocks, buffer
+reuse, maximum batches and mixed-product fallback. Rounding differences are
+handled numerically rather than with broad statistical tolerances.
 
-Bit equality is not required between the two algorithms: direct terminal formulas
-and factored bumps change rounding. Tolerances are numerical, not broad sampling
-error bands, because fixed geometry aligns the shocks.
+Bermudan policy tests check QR regression, fallback, known stopping paths,
+independent valuation, seed separation and reproducibility. A policy/tree
+comparison includes policy approximation and tree discretization as well as
+sampling error. It is not a pure z-score test against the optimal value.
 
-## Host memory and undefined-behavior checks
+Study tests check nested schedules, physical-date alignment, across-run
+statistics and metadata. Python checks, when available, independently parse CSV
+outputs and recompute relationships. Without Python, execution smoke tests
+provide narrower coverage.
 
-On a normal host, build a separate CPU sanitizer configuration:
+PDE tests cover European refinement, American trees, obstacle conditions,
+PSOR residuals/nonconvergence, domain/time refinement, negative rates and
+malformed requests. GPU comparisons include mixed batches, irregular system
+sizes and workspace reuse. PDE residuals and refinement differences are
+numerical diagnostics, not MC standard errors or certified price error bounds.
+
+See [Early exercise](08-early_exercise.md), [Convergence](09-convergence.md) and
+[PDE pricing](10-pde.md) for assumptions and reference limitations.
+
+## Phase 8 primal-dual validation
+
+The dual tests cover analytical maturity-only bounds, exact raw policy replay,
+conditional centering, deterministic poor policies, aligned trees, negative-rate
+calls, schedules without time zero, worker invariance, paired covariance and
+rejected seeds/budgets. GPU tests cover statistical backend agreement, geometry,
+partial blocks, fixed-seed repeatability and grow/shrink workspace reuse.
+
+Six uploaded study CSVs were reviewed separately from the reported sanitizer
+run. Training seed bases 100000 and 90000000 each fit one quadratic policy on
+32768 paths. Each policy had three valuation replicas with 8192 outer
+observations and inner budgets 8, 32 and 128.
+
+The review found:
+
+- All expected numeric fields were finite, with consistent gap and confidence
+  arithmetic.
+- CPU serial and parallel statistics matched exactly. Raw policy statistics
+  remained unchanged across inner budgets.
+- All reported approximate joint confidence envelopes contained the aligned
+  Bermudan tree value 6.019779.
+- CPU/GPU endpoint differences were at most 2.20 combined SEs.
+- Terminal martingale means were within 2.57 SEs of zero.
+- The GPU paired gap narrowed by about 72% and 68% for the two training seeds
+  between inner budgets 8 and 128.
+
+These are diagnostics and case-specific numerical evidence, not proofs of
+conditional centering or nominal confidence coverage. Repeated budgets reuse
+streams, and serial/parallel CPU rows duplicate numerical observations. Two
+trained policies do not characterize training variability.
+
+The theoretical bounds apply in expectation to the same Bermudan schedule.
+Finite endpoints carry MC uncertainty. The paired-gap SE includes endpoint
+covariance. The continuously exercisable American PDE is a different target;
+a valid Bermudan upper bound can lie below it.
+
+Full results, reproduction commands and the construction are documented in
+[Primal-dual bounds](14-primal_dual.md).
+
+## Host memory and undefined behavior
+
+On an ordinary host, use a separate CPU sanitizer build:
 
 ```bash
 cmake -S . -B build-cpu-asan -DQMC_ENABLE_CUDA=OFF \
@@ -70,39 +147,49 @@ cmake --build build-cpu-asan -j
 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir build-cpu-asan --output-on-failure
 ```
 
-The local development environment passed AddressSanitizer and UndefinedBehaviorSanitizer
-checks with leak detection disabled because LeakSanitizer cannot operate under its
-tracing environment. That does not validate leaks; run the command above on an
-ordinary host for the normal sanitizer configuration. CUDA device checks still
-require the target GPU.
+Leave normal leak detection enabled where the host supports it. CUDA device
+checks still require the GPU. The standalone [CUDA basics](02-cuda_basics.md)
+teaching program is separate from the pricing validation suite.
 
-## Performance comparison
+## Timing and performance
+
+Production host totals use `std::chrono::steady_clock`. `CLOCK_MONOTONIC_RAW`
+remains diagnostic only. Clock availability or agreement with CUDA events does
+not establish physical-time accuracy. Historical RAW totals retain their labels;
+do not rescale old CSVs or present the clock change as a kernel speedup.
 
 ```bash
+./build.sh timing 262144 20 3 128
+./build.sh timing 262144 20 3 0
 ./build.sh risk 1000000 8 7 304 > risk-optimized.csv
 ./build.sh risk 1000000 8 7 304 fd-gamma > gamma-optimized.csv
 ```
 
-The final optional metric filter is one of `all`, `price`, `fd-delta`, `fd-gamma`,
-`fd-vega`, `pathwise-delta`, `pathwise-vega`, or `lr-delta`.
+Compare like workloads, seeds, geometry and metrics. Use Release builds,
+warmups and a quiet machine. Inspect kernel and total times separately. Retain
+kernel-greater-than-total diagnostic flags if they occur; do not conceal them
+by choosing a different clock. See [Timing diagnostics](12-timing.md).
 
-Compare `gpu-reference` with `gpu-batch` for the same portfolio workload, seed,
-path count, block count, and metric. Compare `gpu-batch-marginals` with
-`gpu-individual` for marginal launch batching. Portfolio fields in those two
-marginal-only rows are intentionally NaN: marginal standard errors do not
-recover the cross-contract covariance needed for portfolio uncertainty.
+The risk benchmark's optional metric filter is `all`, `price`, `fd-delta`,
+`fd-gamma`, `fd-vega`, `pathwise-delta`, `pathwise-vega` or `lr-delta`.
+Its analytical z-score gate is a stochastic diagnostic, not a proof.
 
-The CSV records requested blocks. Actual blocks are capped for tiny workloads.
-Use a quiet machine, Release builds, warm-ups, and multiple timing repetitions.
-Inspect both kernel and total time. No automated speed threshold is imposed:
-hardware, thermal limits, WSL scheduling, and workload size affect results.
+Benchmark labels:
 
-The benchmark gate requires finite portfolio statistics and absolute analytical
-z-scores below six. This is a stochastic diagnostic, not a proof. Finite-difference
-targets are analytical stencils; the gate does not test truncation bias relative
-to the exact derivative.
+- `gpu-reference`: generic portfolio estimator.
+- `gpu-batch`: optimized portfolio estimator.
+- `gpu-batch-marginals`: batched marginal estimates.
+- `gpu-individual`: separate marginal calls.
 
-## Resource reports and profiling
+Portfolio statistics in the two marginal-only rows are intentionally NaN:
+marginal SEs do not recover the cross-contract covariance needed for portfolio
+uncertainty. Compare their timings as marginal workloads, not portfolio accuracy.
+
+No portable speed threshold is imposed. Hardware, workload, thermal limits and
+WSL scheduling affect results. Phase 8 timings exclude policy training, tree
+references, workspace construction and the demo warmup.
+
+## Resource reports
 
 ```bash
 ./build.sh build -DQMC_CUDA_RESOURCE_REPORT=ON
@@ -111,239 +198,31 @@ ncu --set full --launch-count 1 \
   ./build-cuda126/risk_benchmark 10000 4 1 304 fd-gamma
 ```
 
-The CUDA target includes line information. Inspect registers, local-memory spills,
-occupancy, instructions, and execution time. The metric filter prevents the first
-profiled optimized kernel from being an unrelated price calculation. Profiling
-changes timings; use unprofiled runs for performance claims.
-
-## Phase 5 validation
-
-The CPU suite covers CRR versus Black-Scholes, exercise ordering on a common
-grid, American put refinement, the positive-rate non-dividend call limit,
-deterministic and expiry cases, and malformed requests. Polynomial QR checks
-recover known coefficients and reject a deficient design.
-
-Policy checks cover independent valuation versus an aligned tree, European
-reduction to Black-Scholes, worker-count invariance, repeated training,
-degree fallback, empty ITM sets, seed separation, memory-budget overflow and
-invalid policies. Known-path checks verify payment date, discounting and stopping.
-The independent-seed experiment applies to a European schedule, where no policy
-approximation obscures the analytical sampling reference.
-
-The Bermudan/tree acceptance tolerance includes an explicit policy/tree allowance
-in addition to sampling uncertainty. It must not be described as a pure z-score
-check for the optimal Bermudan value.
-
-The GPU suite covers statistical comparison with CPU valuation, independent-seed
-European references, tiny and partial blocks, all supported block sizes, geometry
-invariance, buffer growth/shrink reuse, deterministic exercise and invalid input.
-The sanitizer runner executes this suite separately from the Phase 4 tests.
-
-```bash
-./build.sh test -R 'Tree|Bermudan'
-bash scripts/validate.sh --cpu --bermudan
-bash scripts/validate.sh --sanitizers --benchmark --bermudan
-```
-
-Phase 5 passed the complete target CUDA 12.6 test suite. Memcheck, initcheck,
-racecheck and synccheck completed cleanly on both the optimized risk suite and
-the Bermudan GPU suite. The benchmark checks and independent Bermudan demo also
-completed. This is evidence for the tested configurations, not every possible
-contract or input magnitude.
-
-CPU tests also passed address and undefined-behavior checks in the development
-environment, with leak detection disabled for the tracing limitation described
-above. A separate complete build compiled and linked with NVCC 13.0/GCC 14.
-The target CUDA 12.6 runtime results, rather than that compilation alone, establish
-the validated project setup.
-
-The standalone [CUDA basics example](02-cuda_basics.md) is a separate teaching program.
-Its execution and sanitizer checks are not included in the pricing validation
-runner. Use the commands in that tutorial to check it on the target machine.
-
-## WSL debugger access
-
-A sanitizer startup failure mentioning the WDDM debugger interface means the
-instrumentation did not initialize. Passing GoogleTests underneath that failure
-does not count as a sanitizer pass. Inspect the tool summary and exit status.
-
-For the previously observed Windows/WSL driver setup, enabling the NVIDIA debug
-interface resolved this startup failure. In an administrator Windows PowerShell:
-
-```powershell
-reg.exe add "HKLM\SOFTWARE\NVIDIA Corporation\GPUDebugger" /v EnableInterface /t REG_DWORD /d 1 /f
-reg.exe add "HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm" /v EnableDebugInterface /t REG_DWORD /d 1 /f
-```
-
-Save running WSL work before `wsl --shutdown`, reopen Ubuntu, and rerun a focused
-sanitizer command. These are Windows configuration steps, not repository build
-steps. A new driver or WSL setup may have different requirements.
+Inspect registers, spills, occupancy, instructions and execution time. The
+metric filter selects the relevant optimized kernel. Profiling changes timings;
+use unprofiled runs for performance claims.
 
 ## Generated artifacts
 
-Validation directories, root CSV output files and downloaded Debian
-packages are ignored. Keep run output outside source commits. CSV test fixtures
-can still be committed deliberately in a test-data directory.
+Keep validation/study directories, generated root CSVs, notes, charts and
+downloaded packages outside source commits. Ignored local output can remain
+available for inspection. Ignore rules do not untrack committed files.
 
-The harness intentionally creates local validation directories. An ignored
-output directory on disk is not evidence that it is tracked or pushed.
-Check the index separately:
+Inspect the index independently:
 
 ```bash
 git ls-files -- \
   ':(glob)validation-*/**' \
+  ':(glob)exercise-study-*/**' \
+  ':(glob)timing-probe-*/**' \
+  ':(glob)dual-study-*/**' \
   ':(glob)**/*.deb' \
   ':(glob)**/*.deb.*' \
-  ':(top,glob)*.csv'
+  ':(top,glob)*.csv' \
+  ':(top,glob)*-notes.txt'
 ```
 
-No output means those patterns match no currently tracked files. A successful
-run's logs should remain available locally without entering source commits.
-Generated outputs are excluded from version control. They may remain locally
-for inspection. Ignore rules do not remove previously tracked files; if the
-index lists generated artifacts, remove them from tracking with `git rm --cached`.
-
-## Phase 6 study checks
-
-The study unit tests verify known-sample across-run statistics, conditional-variance
-subtraction, invalid result rejection, nested schedules and exact physical-date
-alignment. CTest runs a quick CPU study and, for CUDA builds, a quick comparison
-of CPU/GPU valuation on matched policies. If Python 3 is available, the integration
-checks parse all CSVs, independently recompute summaries and verify stream
-allocation, metadata consistency and rejected CLI requests. Without Python, these
-entries perform execution smoke checks.
-
-```bash
-./build.sh test -R Study
-./build.sh --cpu test -R Study
-./build.sh study quick both atm-put 4
-```
-
-The complete Phase 6 CTest suite and quick CPU/GPU studies across all preset
-cases passed on the target CUDA 12.6 setup. CPU tests and the full ATM-put CPU
-profile also passed locally, including address and undefined-behavior checks
-with the leak-detection limitation described above. A separate complete build
-compiled and linked with NVCC 13.0/GCC 14.
-
-These checks do not establish convergence of every configuration or certify
-policy optimality. Full GPU studies remain a separate numerical experiment.
-See [Convergence](09-convergence.md) for fresh-seed confirmation and the distinction
-between conditional SE, training variation and policy bias.
-No American obstacle-PDE reference is included in Phase 6.
-
-## Bound terminology
-
-A fixed admissible policy has expected discounted payoff below the optimal
-Bermudan value. A valid martingale dual expectation supplies an upper bound.
-Phase 8 estimates both with a stopped-martingale lower control and paired
-gap statistics. Its confidence envelope is an approximate conditional CLT
-statement, not a deterministic finite-sample guarantee. See
-[Primal-dual bounds](14-primal_dual.md).
-
-## Timing-probe checks
-
-```bash
-./build.sh test -R Timing
-./build.sh timing 262144 20 3 128
-```
-
-CPU tests verify clock-delta arithmetic and timing summaries. The CUDA smoke test
-runs warmed, fixed-seed valuations and, when Python is available, independently
-checks the output structure and statistics. It deliberately permits timing-order
-discrepancies: the probe records them as diagnostic evidence. Price/SE repetition
-failures still cause a nonzero probe exit status.
-
-This follow-up does not modify the pricing kernel or replace a reported timer.
-The original timing probe passed target execution checks. Host tests and compile/link checks
-are separate from that execution. See [Timing diagnostics](12-timing.md) for the
-five output files and the interpretation of completion versus clock agreement.
-Phase 7 adds the separate obstacle-PDE suite documented below.
-
-## Shared host-clock follow-up
-
-The preceding probe revision passed the target test suite and repeated every
-fixed-policy price and SE exactly. Both grids showed raw host intervals about
-1.0909 times the steady-clock intervals. CUDA event intervals fit inside the
-raw host wrapper within the probe's diagnostic allowance, including all measured
-64-interval calls. This is evidence of clock disagreement, not proof of its cause.
-
-The new shared timer is used by CPU/GPU pricing, risk, Bermudan training and
-valuation, and benchmark wrapper totals. Tests cover duration conversion, the
-portable fallback conversion and monotonic reads. The diagnostic probe retains
-its original steady, wall and raw readings. Its total-versus-wrapper check now
-uses the selected production clock, and run.txt identifies that clock.
-
-Run the target checks after rebuilding:
-
-```bash
-./build.sh build -DBUILD_TESTING=ON &&
-./build.sh test &&
-./build.sh timing 262144 20 3 128 &&
-./build.sh timing 262144 20 3 0
-```
-
-The shared-clock migration passed the target execution checks. Do not reinterpret an older
-validation result as acceptance of this revision. No speed threshold or clock
-rescaling is introduced. See [Timing diagnostics](12-timing.md) for interpretation.
-
-## Phase 7 PDE checks
-
-The preceding shared-clock follow-up passed all target tests, both grid probes
-and price/SE repeatability. Corrected totals accommodated every measured kernel
-interval. The separate steady-clock rate discrepancy remains observable.
-
-New PDE tests cover Black-Scholes refinement, American trees, grid obstacles,
-PSOR residuals and nonconvergence, separate time/domain refinement, negative
-rates, deterministic cases, malformed inputs and independent policy comparisons.
-GPU differential tests cover mixed batches, non-power-of-two systems, tiny
-systems and workspace grow/shrink reuse. The target CUDA 12.6 GPU tests and PDE device checks passed.
-
-```bash
-./build.sh test -R Pde
-compute-sanitizer --tool memcheck --error-exitcode 1 ./build-cuda126/test_pde_gpu
-compute-sanitizer --tool initcheck --error-exitcode 1 ./build-cuda126/test_pde_gpu
-compute-sanitizer --tool racecheck --error-exitcode 1 ./build-cuda126/test_pde_gpu
-compute-sanitizer --tool synccheck --error-exitcode 1 ./build-cuda126/test_pde_gpu
-```
-
-The existing validation runner does not yet select the PDE suite for its focused
-sanitizer passes; use these explicit commands. PDE residuals are numerical
-consistency diagnostics, not MC standard errors or certified price error bounds.
-See [PDE pricing](10-pde.md) for scopes, tolerances and convergence limitations.
-
-## Steady-clock revision
-
-Production host intervals use std::chrono::steady_clock on every platform.
-CLOCK_MONOTONIC_RAW remains diagnostic only. Availability and agreement with
-CUDA events do not establish physical-time accuracy. A requested sleep is not
-an independent time standard, so no automatic sleep-based clock selection or
-rescaling is performed. Historical RAW totals must retain their clock labels.
-
-The former RAW-based follow-up passed execution checks, but did not establish
-absolute clock accuracy. Returning totals to steady may restore kernel_gt_total
-flags on the affected WSL machine. Retain those flags rather than hiding them.
-The new live test compares enclosing steady-clock read windows across actual
-elapsed intervals. It is a consistency test, not physical clock calibration.
-
-Rebuild and run ./build.sh check, then repeat the timing probe and a benchmark.
-The clock-only prediction under the prior ratio is about 8.33% lower than RAW,
-but real reruns vary. Do not rescale old CSVs or impose this as a speedup gate.
-
-## Phase 8 validation
-
-Tests cover analytical terminal bounds, raw policy replay, conditional centering,
-deterministic bad policies, aligned references, negative rates, worker invariance,
-paired covariance and invalid budgets/seeds. GPU tests cover statistical backend
-comparison, geometry, partial blocks and workspace reuse. An optional Python CLI
-check independently parses metadata and checks output relationships.
-
-```bash
-./build.sh test -R Dual
-./build.sh sanitize dual
-./build.sh check
-```
-
-check now sanitizes both PDE and dual suites after the full CTest run.
-Target execution of the new dual suite remains pending. Local compile/link or
-host sanitizer passes do not substitute for those device checks. See
-[Primal-dual bounds](14-primal_dual.md) for the model and statistical limitations.
+No output means those patterns match no tracked files. If artifacts are listed,
+use `git rm --cached` on the specific generated paths to remove them from the
+index while retaining local copies. Deliberate CSV test fixtures belong in a
+test-data directory rather than among generated root outputs.

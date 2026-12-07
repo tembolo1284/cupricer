@@ -220,13 +220,72 @@ GPU tests cover statistical agreement, fixed-seed repeats, geometry, partial
 blocks and grow/shrink reuse. The Python CLI check independently parses output,
 checks metadata and recomputes endpoint relationships.
 
-Local CPU and compile/link results do not replace target GPU execution. Run the
-full suite and ./build.sh sanitize dual on CUDA 12.6. That validation is pending.
-The American PDE remains a separate numerical reference, not the target of this
-discrete-schedule upper bound. See [Next steps](13-next_steps.md) for integration.
+The user reported that `./build.sh check` completed successfully on the pinned
+CUDA 12.6 setup, including the full CTest suite and memcheck, initcheck, racecheck
+and synccheck on the PDE and dual GPU suites. Local CPU address and
+undefined-behavior checks also passed with leak detection disabled because of
+the development tracing environment. A separate CUDA build compiled and linked.
+Device test success, numerical accuracy and model validity are separate claims.
+
+## Reviewed target studies
+
+Two training seed bases, 100000 and 90000000, produced independently fitted
+quadratic ATM-put policies using 32768 training paths each. Each policy was
+valued with three distinct outer/inner seed pairs, 8192 outer observations and
+inner budgets 8, 32 and 128. The tables average the three GPU valuation replicas.
+SEs combine conditional MC uncertainties as sqrt(sum(SE_i squared))/3. They do
+not include variation across policy training. CPU serial and parallel rows are
+numerical duplicates and are counted only once.
+
+| Training seed | Inner samples | Lower +/- SE | Upper +/- SE | Paired gap +/- SE |
+| --- | ---: | ---: | ---: | ---: |
+| 100000 | 8 | 6.01219 +/- 0.00596 | 6.06219 +/- 0.00579 | 0.05000 +/- 0.00112 |
+| 100000 | 32 | 6.01152 +/- 0.00335 | 6.03334 +/- 0.00324 | 0.02181 +/- 0.00061 |
+| 100000 | 128 | 6.01059 +/- 0.00227 | 6.02473 +/- 0.00217 | 0.01414 +/- 0.00046 |
+| 90000000 | 8 | 6.01486 +/- 0.00599 | 6.06676 +/- 0.00585 | 0.05190 +/- 0.00112 |
+| 90000000 | 32 | 6.01537 +/- 0.00336 | 6.03845 +/- 0.00327 | 0.02308 +/- 0.00057 |
+| 90000000 | 128 | 6.01095 +/- 0.00230 | 6.02733 +/- 0.00221 | 0.01638 +/- 0.00044 |
+
+The paired gap fell about 72% and 68%, respectively, between the smallest and
+largest inner budgets. This supports reduced nested-sampling noise. The
+remaining gap includes policy loss and surrogate slack; it is not evidence that
+increasing the inner budget alone will drive the gap to zero.
+
+All reported approximate confidence envelopes contained the matched 2048-step
+Bermudan tree value 6.019779. The 1024-step value was 6.019160, a refinement
+difference of about 0.000620, not a certified reference error bound. CPU/GPU
+endpoint differences were at most 2.20 combined SEs. Terminal martingale means
+were within 2.57 SEs of zero. An unconditional mean diagnostic alone does not
+prove the conditional martingale property.
+
+All CSV fields expected to be numeric were finite. Gap and confidence arithmetic
+were consistent, CPU serial/parallel statistics matched exactly, and raw policy
+statistics were unchanged across inner budgets. Both studies reported
+steady_clock; no measured kernel interval exceeded its enclosing total.
+
+GPU mean total times were about 1.1, 3.2 and 11.6 ms at the three inner budgets.
+Against the four-worker CPU rows, observed speed ratios were approximately
+8.8 to 11.0. These warmed valuation measurements exclude policy training,
+reference calculation and GPU workspace construction. They are observations
+on this machine and workload, not portable performance guarantees.
+
+The reviewed evidence closes this ATM-put validation milestone. Two trained
+policies and three valuation replicas per policy do not establish nominal
+confidence coverage, characterize training variability or cover all contracts.
+The American PDE remains a separate target with a different exercise set.
+See [Next steps](13-next_steps.md) for integration and future validation scope.
+
+To reproduce the second training-seed study:
+
+```bash
+for inner in 8 32 128; do
+  ./build.sh bounds 8192 "$inner" 4 3 both 90000000 \
+    > "bounds-seed2-inner-${inner}.csv" \
+    2> "bounds-seed2-inner-${inner}-notes.txt" || break
+done
+```
 
 ## References
 
 - [Andersen and Broadie, primal-dual simulation](https://www.columbia.edu/~mnb2/broadie/Assets/primal_dual_ms_2004.pdf)
 - [Rogers, Monte Carlo valuation of American options](https://doi.org/10.1111/1467-9965.02010)
-

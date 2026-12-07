@@ -5,10 +5,10 @@ reproduce the Black-Scholes price? It has grown into a C++20/CUDA project for
 learning how pricing models, numerical methods and parallel hardware fit together.
 
 The project now covers European options, Asians, barriers and discrete lookbacks;
-Greeks and portfolio risk; fitted Bermudan exercise policies; and an American
-obstacle-PDE solver. Serial and multicore CPU implementations sit alongside CUDA
-engines, with analytical formulas, trees and independent numerical methods used
-to check the results.
+Greeks and portfolio risk; fitted Bermudan exercise policies with primal-dual
+bounds; and an American obstacle-PDE solver. Serial and multicore CPU
+implementations sit alongside CUDA engines, with analytical formulas, trees and
+independent numerical methods used to check the results.
 
 The emphasis is on understanding the answer as well as computing it: sampling
 uncertainty, exercise-policy error, grid convergence and trustworthy timings all
@@ -34,7 +34,7 @@ Exact Random123 and GoogleTest dependency pins are recorded in
 [CMakeLists.txt](CMakeLists.txt). GPU routines use cuRAND and cuSPARSE.
 
 The target CUDA 12.6 setup has passed the full test suite and all four Compute
-Sanitizer tools on the PDE GPU suite. See
+Sanitizer tools on both the PDE and dual GPU suites. See
 [validation](docs/11-validation.md) for the scope of the checks and how to repeat
 them. Numerical refinement remains a separate check from memory and race safety.
 
@@ -51,14 +51,14 @@ background makes the material useful:
   and [architecture](docs/06-architecture.md).
 - **Explore early exercise:** [Bermudan policies](docs/08-early_exercise.md),
   [convergence studies](docs/09-convergence.md), then the
-  [American PDE](docs/10-pde.md).
+  [American PDE](docs/10-pde.md) and
+  [primal-dual bounds](docs/14-primal_dual.md).
 - **Check results and performance:** [Validation](docs/11-validation.md) and
   [timing diagnostics](docs/12-timing.md).
 
 ## What comes next
 
-Phase 8 adds Bermudan primal-dual estimates with nested conditional sampling,
-a stopped-martingale lower control and covariance-aware gap uncertainty.
-Read [Primal-dual bounds](docs/14-primal_dual.md) for the construction and
-target validation status. C ABI/ferrumquant integration is next; forward
-pricing foundations and SABR follow. See [Next steps](docs/13-next_steps.md).
+Phase 8 target validation and two ATM-put seed studies are complete. The
+[primal-dual documentation](docs/14-primal_dual.md) records the construction,
+uncertainty and scope of that evidence. C ABI/ferrumquant integration is next;
+forward pricing foundations and SABR follow. See [Next steps](docs/13-next_steps.md).
