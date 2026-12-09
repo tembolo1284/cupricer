@@ -70,4 +70,4 @@ A versioned C interface supports European lognormal forward batches with
 explicit discount factors, CPU execution and optional CUDA execution.
 It reports standard errors, observation counts and backend/fallback metadata.
 See [C ABI](docs/16-c_abi.md) for ownership, error handling and validation status.
-The ferrumquant Rust adapter is the next integration step.
+The ferrumquant Rust adapter passed explicit CUDA acceptance. Phase 9C adds instrument mappings.

@@ -29,10 +29,11 @@ curves, conventions and calibration; riskrt batches scenarios and aggregates
 risk; ferrumdesk displays results; Faraday packages and deploys. Keep Planck and
 Maxwell focused on execution and market data. These integrations are planned.
 
-## Phase 10: forwards, discounting and SABR
+## Phase 10: model and calibration integration
 
-Add explicit forward/discount-factor inputs, Black-76 and Bachelier references,
-then CPU SABR smile evaluation, calibration and parameter sensitivities.
+Reuse ferrumquant's existing Black-76, Bachelier and SABR smile/calibration
+foundations. Extend model/convention coverage and parameter sensitivities;
+measure whether calibration or scenario batches justify GPU acceleration.
 Specify normal/lognormal/shifted conventions, quote units and instrument scaling.
 Validate ATM/limiting cases and fit stability. A smile approximation is not an
 exact arbitrage-free oracle; swaption pricing also needs curves and an annuity.
@@ -49,11 +50,12 @@ Asian or barrier path simulation.
 
 The C ABI, plain C example and CPU/CUDA paths are implemented for European
 lognormal forward payoffs. This interface does not expose rates Bermudans,
-Clewlow-Strickland paths or SABR simulation. Target CUDA execution and sanitizer
-validation of the new API remain pending. See [C ABI](16-c_abi.md).
+Clewlow-Strickland paths or SABR simulation. The original C ABI target tests and device tools passed. The Phase 9B
+guard and explicit Rust CUDA acceptance subsequently passed on the target.
+Phase 9C adds ferrumquant instrument mappings with separate acceptance tests. See [C ABI](16-c_abi.md).
 
 The supplied ferrumquant source already includes SABR smile formulas and
 calibration in fq-core, plus FX smile integration. Reuse those foundations;
-do not implement a duplicate calibration layer in cuPricer. Next add the isolated
-FFI crate and safe optional Rust adapter. Remote gRPC serving is a later service
+do not implement a duplicate calibration layer in cuPricer. The isolated FFI crate and safe optional Rust adapter are implemented in Phase 9B.
+Phase 9C adds instrument adapters; its target acceptance is separate. Remote gRPC serving is a later service
 boundary, separate from the in-process C ABI.

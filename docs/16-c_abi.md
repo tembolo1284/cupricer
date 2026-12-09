@@ -152,11 +152,12 @@ undefined-behavior instrumentation with leak detection disabled for the tracing
 environment. This does not establish leak freedom. The new CUDA source also
 compiled and linked with CUDA 13.0/GCC 14. A CUDA-linked C client ran on CPU,
 and missing-driver initialization returned a recoverable error or AUTO fallback.
-These host checks do not exercise the GPU kernel. Target CUDA 12.6 execution
-and all four device sanitizer tools remain pending for this new API. Earlier
-Phase 8 validation does not validate Phase 9A.
+The original Phase 9A suite and device tools passed on CUDA 12.6. The
+Phase 9B finite-transition guard subsequently passed the updated cuPricer check,
+and the Rust adapter passed its explicit CUDA test and example without fallback.
+Phase 9C adds ferrumquant instrument mappings without changing this C ABI.
 
-Next add fq-cupricer-sys and a safe fq-gpu adapter in ferrumquant, keeping unsafe
+Phase 9B added fq-cupricer-sys and a safe fq-gpu adapter in ferrumquant, keeping unsafe
 FFI confined to the boundary crate and CUDA optional for ordinary Rust builds.
 Use ferrumquant's existing Black formulas as references. It already implements
 SABR smile evaluation/calibration; reuse it rather than duplicating that layer.
