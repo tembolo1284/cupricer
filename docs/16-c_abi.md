@@ -150,7 +150,8 @@ the public header and shared library work from a C translation unit.
 The complete local CPU suite and plain C example passed, including address and
 undefined-behavior instrumentation with leak detection disabled for the tracing
 environment. This does not establish leak freedom. The new CUDA source also
-compiled and linked with CUDA 13.0/GCC 14. A CUDA-linked C client ran on CPU,
+passed a compile/link check only with CUDA 13.0/GCC 14; this was not a GPU
+execution check. A CUDA-linked C client ran on CPU,
 and missing-driver initialization returned a recoverable error or AUTO fallback.
 The original Phase 9A suite and device tools passed on CUDA 12.6. The
 Phase 9B finite-transition guard subsequently passed the updated cuPricer check,
@@ -163,3 +164,10 @@ Use ferrumquant's existing Black formulas as references. It already implements
 SABR smile evaluation/calibration; reuse it rather than duplicating that layer.
 A later gRPC service can own execution contexts and submit bounded batches;
 network transport is separate from this in-process ABI.
+
+## Phase 9D: coupled European risk
+
+The additive C ABI supports covariance-aware finite-difference Greeks and
+scenario P&L. The capi sanitizer suite includes test_cup_risk. Local CPU checks
+pass; the new CUDA kernel still needs target-device validation. See
+[coupled risk](17-coupled_risk.md) for conventions, scope and commands.

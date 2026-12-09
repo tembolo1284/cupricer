@@ -20,6 +20,19 @@ CUP_S_HD inline bool stochastic(const cup_stencil_v1& s) {
     return false;
 }
 
+CUP_S_HD inline bool same_payoff_inputs(
+    const cup_european_v1& a,
+    const cup_european_v1& b
+) {
+    // Exact comparison identifies identical contracts, not nearby inputs.
+    return a.forward == b.forward &&
+           a.strike == b.strike &&
+           a.discount == b.discount &&
+           a.volatility == b.volatility &&
+           a.expiry == b.expiry &&
+           a.option_type == b.option_type;
+}
+
 CUP_S_HD inline double stencil_sample(
     const cup_stencil_v1& s,
     double z,
@@ -33,11 +46,16 @@ CUP_S_HD inline double stencil_sample(
     double difference = 0;
 
     for (unsigned j = 1; j < s.leg_count; ++j) {
+        weights += s.coefficients[j];
+
+        // Reuse identical inputs so a zero-shock difference is exactly zero.
+        if (same_payoff_inputs(s.legs[j], s.legs[0]))
+            continue;
+
         const double value = sample(s.legs[j], z, paired);
         if (!finite(value))
             return value;
 
-        weights += s.coefficients[j];
         difference += s.coefficients[j] * (value - anchor);
     }
 

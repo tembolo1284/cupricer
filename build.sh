@@ -212,7 +212,7 @@ sanitize() {
             executables=(test_pde_gpu)
             ;;
         capi)
-            executables=(test_cup)
+            executables=(test_cup test_cup_risk)
             ;;
         dual)
             executables=(test_dual_gpu)
@@ -238,6 +238,7 @@ sanitize() {
                 test_pde_gpu
                 test_dual_gpu
                 test_cup
+                test_cup_risk
             )
             ;;
         *)

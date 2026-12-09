@@ -71,3 +71,10 @@ explicit discount factors, CPU execution and optional CUDA execution.
 It reports standard errors, observation counts and backend/fallback metadata.
 See [C ABI](docs/16-c_abi.md) for ownership, error handling and validation status.
 The ferrumquant Rust adapter passed explicit CUDA acceptance. Phase 9C adds instrument mappings.
+
+## Phase 9D: coupled European risk
+
+The additive C ABI supports covariance-aware finite-difference Greeks and
+scenario P&L. The capi sanitizer suite includes test_cup_risk. Local CPU checks
+pass; the new CUDA kernel still needs target-device validation. See
+[coupled risk](docs/17-coupled_risk.md) for conventions, scope and commands.

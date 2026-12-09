@@ -266,3 +266,10 @@ CPU uses fixed 64-observation chunks; CUDA uses 128-thread blocks, independent
 per-observation/date streams and ordered host merging. Five statistics records
 track raw payoff, controlled lower, upper, paired gap and terminal martingale.
 See [Primal-dual bounds](14-primal_dual.md) for filtration and uncertainty details.
+
+## Phase 9D: coupled European risk
+
+The additive C ABI supports covariance-aware finite-difference Greeks and
+scenario P&L. The capi sanitizer suite includes test_cup_risk. Local CPU checks
+pass; the new CUDA kernel still needs target-device validation. See
+[coupled risk](17-coupled_risk.md) for conventions, scope and commands.

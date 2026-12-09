@@ -1,4 +1,6 @@
 #include "cupricer/cup.h"
+#include "qmc/detail/cup_context.hpp"
+#include "qmc/detail/cup_stencil.hpp"
 #include "qmc/detail/cup_engine.hpp"
 #include "qmc/detail/cpu_normal.hpp"
 #include <algorithm>
@@ -10,12 +12,7 @@
 #include <thread>
 #include <vector>
 
-struct cup_context {
-    uint32_t requested{},actual{},workers{};
-    int32_t fallback{};
-    void* gpu{};
-    std::mutex mutex;
-};
+
 
 namespace {
 using namespace qmc::cup_detail;
@@ -87,6 +84,7 @@ extern "C" int32_t cup_context_create_v1(
 
         auto ctx=std::make_unique<cup_context>();
         ctx->requested=cfg->backend;
+        ctx->device=cfg->device_index;
         ctx->workers=cfg->workers
             ?cfg->workers:std::max(1u,std::thread::hardware_concurrency());
 
@@ -120,7 +118,11 @@ extern "C" int32_t cup_context_destroy(cup_context* ctx) noexcept {
     if (!ctx) return CUP_OK;
     int32_t status=CUP_OK;
 #ifdef CUP_WITH_CUDA
-    if (ctx->gpu) status=gpu_destroy(ctx->gpu);
+    if (ctx->stencil_gpu) status=stencil_gpu_destroy(ctx->stencil_gpu);
+    if (ctx->gpu) {
+        const auto cleanup=gpu_destroy(ctx->gpu);
+        if (status==CUP_OK) status=cleanup;
+    }
 #endif
     delete ctx;
     return status;

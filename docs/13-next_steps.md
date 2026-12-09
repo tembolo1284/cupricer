@@ -59,3 +59,10 @@ calibration in fq-core, plus FX smile integration. Reuse those foundations;
 do not implement a duplicate calibration layer in cuPricer. The isolated FFI crate and safe optional Rust adapter are implemented in Phase 9B.
 Phase 9C adds instrument adapters; its target acceptance is separate. Remote gRPC serving is a later service
 boundary, separate from the in-process C ABI.
+
+## Phase 9D: coupled European risk
+
+The additive C ABI supports covariance-aware finite-difference Greeks and
+scenario P&L. The capi sanitizer suite includes test_cup_risk. Local CPU checks
+pass; the new CUDA kernel still needs target-device validation. See
+[coupled risk](17-coupled_risk.md) for conventions, scope and commands.

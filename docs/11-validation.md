@@ -226,3 +226,10 @@ No output means those patterns match no tracked files. If artifacts are listed,
 use `git rm --cached` on the specific generated paths to remove them from the
 index while retaining local copies. Deliberate CSV test fixtures belong in a
 test-data directory rather than among generated root outputs.
+
+## Phase 9D: coupled European risk
+
+The additive C ABI supports covariance-aware finite-difference Greeks and
+scenario P&L. The capi sanitizer suite includes test_cup_risk. Local CPU checks
+pass; the new CUDA kernel still needs target-device validation. See
+[coupled risk](17-coupled_risk.md) for conventions, scope and commands.
